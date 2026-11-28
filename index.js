@@ -54,7 +54,29 @@ function validatePayload(payload) {
     throw new Error("The JSON root must be an object.");
   }
 
-  // Accept a full message payload or one standalone embed object.
+  // Discord Components V2 messages use the IsComponentsV2 flag (32768)
+  // and a components array instead of the traditional embeds array.
+  if (Array.isArray(payload.components)) {
+    if (payload.components.length < 1 || payload.components.length > 40) {
+      throw new Error("A Components V2 message must contain between 1 and 40 components.");
+    }
+
+    if (payload.embeds || payload.content) {
+      throw new Error("Components V2 messages cannot contain traditional embeds or message content. Put the text inside type 10 components.");
+    }
+
+    const flags = Number(payload.flags || 0);
+    if (!Number.isInteger(flags) || flags < 0) {
+      throw new Error("The message flags value must be a non-negative integer.");
+    }
+
+    return {
+      ...payload,
+      flags: flags | 32768
+    };
+  }
+
+  // Accept a full traditional embed payload or one standalone embed object.
   const normalized = Array.isArray(payload.embeds)
     ? payload
     : { embeds: [payload] };
@@ -64,7 +86,7 @@ function validatePayload(payload) {
     normalized.embeds.length < 1 ||
     normalized.embeds.length > 10
   ) {
-    throw new Error("Provide between 1 and 10 embeds.");
+    throw new Error("Provide between 1 and 10 embeds, or a Components V2 components array.");
   }
 
   for (const embed of normalized.embeds) {
