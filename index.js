@@ -681,6 +681,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "dm") {
+      if (!interaction.guild) { await interaction.reply({ ...ephemeral, content: "Use this command inside the Altarfall server." }); return; }
       if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use DM tools." }); return; }
       const sub = interaction.options.getSubcommand();
       const message = interaction.options.getString("message", true).trim();
