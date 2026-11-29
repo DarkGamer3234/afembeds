@@ -17,6 +17,7 @@ if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 const DATA_FILE = path.join(__dirname, "giveaways.json");
 const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
+const WARNS_FILE = path.join(__dirname, "warnings.json");
 const OWNER_ID = process.env.OWNER_ID || "";
 const MOD_ROLE_ID = "1530946917259804682";
 const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID || "";
@@ -31,6 +32,7 @@ const AUTOMOD_SPAM_LIMIT = Math.max(3, Math.min(10, Number(process.env.AUTOMOD_S
 const activeTimers = new Map();
 let giveaways = {};
 let partnershipSubmissions = {};
+let warningRecords = {};
 const recentMessages = new Map();
 const pendingDmJobs = new Map();
 
@@ -93,6 +95,8 @@ const commands = [
       .addUserOption(o => o.setName("user").setDescription("Member to warn").setRequired(true))
       .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500).setRequired(true))),
 
+  new SlashCommandBuilder().setName("warns").setDescription("View your warnings or a member’s warnings.")
+    .addUserOption(o => o.setName("user").setDescription("Member to check (staff only)").setRequired(false)),
   new SlashCommandBuilder().setName("settings").setDescription("Open the Altarfall bot settings panel."),
   new SlashCommandBuilder().setName("ticket").setDescription("Ticket system.")
     .addSubcommand(s => s.setName("panel").setDescription("Post a support ticket panel.")
@@ -172,6 +176,15 @@ async function savePartnerships() {
   await fs.writeFile(temp, JSON.stringify(partnershipSubmissions, null, 2), "utf8");
   await fs.rename(temp, PARTNERS_FILE);
 }
+async function loadWarnings() {
+  try { warningRecords = JSON.parse(await fs.readFile(WARNS_FILE, "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") console.error("Could not read warnings.json:", error); warningRecords = {}; }
+}
+async function saveWarnings() {
+  const temp = WARNS_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(warningRecords, null, 2), "utf8");
+  await fs.rename(temp, WARNS_FILE);
+}
 async function loadGuildSettings() {
   try { const data = JSON.parse(await fs.readFile(SETTINGS_FILE, "utf8")); guildSettings = data.settings || {}; ticketRecords = data.tickets || {}; }
   catch (error) { if (error.code !== "ENOENT") console.error("Could not read guild-settings.json:", error); guildSettings = {}; ticketRecords = {}; }
@@ -184,7 +197,7 @@ async function saveGuildSettings() {
 function getSettings(guildId) {
   if (!guildSettings[guildId]) guildSettings[guildId] = {
     partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
-    staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "",
+    staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "",
     partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true
   };
   return guildSettings[guildId];
@@ -234,6 +247,7 @@ function settingsEmbed(guildId) {
       { name: "Partnership panel", value: x.partnerPanelChannelId ? "<#" + x.partnerPanelChannelId + ">" : "Not set", inline: true },
       { name: "Ticket panel", value: x.ticketPanelChannelId ? "<#" + x.ticketPanelChannelId + ">" : "Not set", inline: true },
       { name: "Review channel", value: x.reviewChannelId ? "<#" + x.reviewChannelId + ">" : "Not set", inline: true },
+      { name: "Staff log channel", value: x.staffLogChannelId ? "<#" + x.staffLogChannelId + ">" : "Not set", inline: true },
       { name: "Staff role", value: x.staffRoleId ? "<@&" + x.staffRoleId + ">" : "Not set", inline: true },
       { name: "Ping user", value: x.partnerPingUserId ? "<@" + x.partnerPingUserId + ">" : "Not set", inline: true }
     ).setFooter({ text: "Altarfall • Per-server settings" });
@@ -245,7 +259,10 @@ function settingsRows() {
       new ButtonBuilder().setCustomId("settings:toggle:ticketsEnabled").setLabel("Toggle tickets").setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId("settings:toggle:ticketPing").setLabel("Toggle ping").setStyle(ButtonStyle.Secondary)
     ),
-    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("settings:edit").setLabel("Edit channels, role & ping").setEmoji("🛠️").setStyle(ButtonStyle.Primary))
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("settings:edit").setLabel("Edit channels, role & ping").setEmoji("🛠️").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId("settings:log-edit").setLabel("Set staff log channel").setEmoji("📋").setStyle(ButtonStyle.Secondary)
+    )
   ];
 }
 function parseModerationDuration(input) {
@@ -335,6 +352,20 @@ function isAllowedInvite(input) {
 function hasPermission(interaction, permission) {
   return !!interaction.memberPermissions?.has(permission);
 }
+async function logStaffAction(guild, moderator, action, target, reason, extra = "") {
+  const config = getSettings(guild.id);
+  if (!config.staffLogChannelId) return;
+  const channel = await guild.channels.fetch(config.staffLogChannelId).catch(() => null);
+  if (!channel || !channel.isTextBased() || typeof channel.send !== "function") return;
+  const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🛡️ Staff action: " + action)
+    .addFields(
+      { name: "Moderator", value: moderator ? moderator.tag + " (`" + moderator.id + "`)" : "Unknown", inline: true },
+      { name: "Target", value: target || "Not applicable", inline: true },
+      { name: "Reason", value: (reason || "No reason provided.").slice(0, 1024) }
+    ).setTimestamp();
+  if (extra) embed.addFields({ name: "Details", value: extra.slice(0, 1024) });
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => console.error("Staff action log failed:", error));
+}
 function hasModRole(interaction) {
   const roles = interaction.member?.roles;
   const roleId = interaction.guildId ? (getSettings(interaction.guildId).staffRoleId || MOD_ROLE_ID) : MOD_ROLE_ID;
@@ -345,6 +376,7 @@ client.once("clientReady", async () => {
   console.log("Logged in as " + client.user.tag);
   await loadPartnerships();
   await loadGuildSettings();
+  await loadWarnings();
   for (const g of Object.values(giveaways)) if (!g.ended) scheduleGiveaway(g);
   for (const guild of client.guilds.cache.values()) {
     const config = getSettings(guild.id);
@@ -415,6 +447,11 @@ client.on("interactionCreate", async interaction => {
   if (interaction.isButton() && interaction.customId.startsWith("settings:")) {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const config = getSettings(interaction.guildId);
+    if (interaction.customId === "settings:log-edit") {
+      const modal = new ModalBuilder().setCustomId("settings:log-modal").setTitle("Staff action log channel");
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("staff_log_channel").setLabel("Staff log channel ID (blank disables logs)").setStyle(TextInputStyle.Short).setRequired(false).setValue(config.staffLogChannelId || "").setMaxLength(25)));
+      await interaction.showModal(modal); return;
+    }
     if (interaction.customId === "settings:edit") {
       const modal = new ModalBuilder().setCustomId("settings:edit-modal").setTitle("Altarfall Settings");
       const fields = [
@@ -437,6 +474,15 @@ client.on("interactionCreate", async interaction => {
     return;
   }
 
+  if (interaction.isModalSubmit() && interaction.customId === "settings:log-modal") {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const value = interaction.fields.getTextInputValue("staff_log_channel").trim();
+    if (value && !/^\\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord channel ID, or leave it blank to disable staff logs.", flags: MessageFlags.Ephemeral }); return; }
+    getSettings(interaction.guildId).staffLogChannelId = value;
+    await saveGuildSettings();
+    await interaction.reply({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows(), flags: MessageFlags.Ephemeral });
+    return;
+  }
   if (interaction.isModalSubmit() && interaction.customId === "settings:edit-modal") {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const config = getSettings(interaction.guildId);
@@ -716,6 +762,19 @@ client.on("interactionCreate", async interaction => {
       return;
     }
 
+    if (interaction.commandName === "warns") {
+      const requested = interaction.options.getUser("user");
+      if (requested && requested.id !== interaction.user.id && !hasModRole(interaction)) {
+        await interaction.reply({ ...ephemeral, content: "You can only view your own warnings. Staff can check another member by specifying them." }); return;
+      }
+      const target = requested || interaction.user;
+      const records = (warningRecords[interaction.guildId + ":" + target.id] || []).slice(-10).reverse();
+      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("⚠️ Warnings for " + target.tag)
+        .setDescription(records.length ? records.map((w, i) => "**#" + (records.length - i) + "** • <t:" + Math.floor(w.timestamp / 1000) + ":f>\nModerator: <@" + w.moderatorId + ">\nReason: " + w.reason).join("\n\n").slice(0, 4000) : "No warnings recorded for this member.")
+        .setFooter({ text: "Showing up to the 10 most recent warnings" });
+      await interaction.reply({ ...ephemeral, embeds: [embed] }); return;
+    }
+
     if (interaction.commandName === "mod") {
       if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use moderation commands." }); return; }
       const sub = interaction.options.getSubcommand();
@@ -727,14 +786,20 @@ client.on("interactionCreate", async interaction => {
         if (member.id === interaction.user.id) throw new Error("You cannot moderate yourself.");
         if (member.id === interaction.guild.ownerId) throw new Error("You cannot moderate the server owner.");
         if (!member.moderatable && sub !== "warn") throw new Error("I cannot moderate that member. Check my role is above theirs.");
-        if (sub === "ban") { await member.ban({ reason: reason + " | Moderator: " + interaction.user.tag }); await interaction.reply({ ...ephemeral, content: "🔨 Banned **" + user.tag + "**. Reason: " + reason }); }
-        else if (sub === "kick") { await member.kick(reason + " | Moderator: " + interaction.user.tag); await interaction.reply({ ...ephemeral, content: "👢 Kicked **" + user.tag + "**. Reason: " + reason }); }
+        if (sub === "ban") { await member.ban({ reason: reason + " | Moderator: " + interaction.user.tag }); await logStaffAction(interaction.guild, interaction.user, "Ban", user.tag + " (" + user.id + ")", reason); await interaction.reply({ ...ephemeral, content: "🔨 Banned **" + user.tag + "**. Reason: " + reason }); }
+        else if (sub === "kick") { await member.kick(reason + " | Moderator: " + interaction.user.tag); await logStaffAction(interaction.guild, interaction.user, "Kick", user.tag + " (" + user.id + ")", reason); await interaction.reply({ ...ephemeral, content: "👢 Kicked **" + user.tag + "**. Reason: " + reason }); }
         else if (sub === "timeout") {
           const ms = parseModerationDuration(interaction.options.getString("duration", true));
           await member.timeout(ms, reason + " | Moderator: " + interaction.user.tag);
+          await logStaffAction(interaction.guild, interaction.user, "Timeout", user.tag + " (" + user.id + ")", reason, "Duration: " + interaction.options.getString("duration", true));
           await interaction.reply({ ...ephemeral, content: "⏳ Timed out **" + user.tag + "** for " + interaction.options.getString("duration", true) + ". Reason: " + reason });
         } else {
+          const key = interaction.guildId + ":" + user.id;
+          if (!warningRecords[key]) warningRecords[key] = [];
+          warningRecords[key].push({ moderatorId: interaction.user.id, reason, timestamp: Date.now() });
+          await saveWarnings();
           await user.send("You have received a warning in **" + interaction.guild.name + "**. Reason: " + reason).catch(() => {});
+          await logStaffAction(interaction.guild, interaction.user, "Warn", user.tag + " (" + user.id + ")", reason, "Warning count: " + warningRecords[key].length);
           await interaction.reply({ ...ephemeral, content: "⚠️ Warned **" + user.tag + "**. Reason: " + reason });
         }
         return;
@@ -742,12 +807,15 @@ client.on("interactionCreate", async interaction => {
       if (sub === "unban") {
         const userId = interaction.options.getString("user_id", true);
         await interaction.guild.members.unban(userId, reason);
+        const unbannedUser = await client.users.fetch(userId).catch(() => null);
+        await logStaffAction(interaction.guild, interaction.user, "Unban", (unbannedUser?.tag || "User ID " + userId) + " (" + userId + ")", reason);
         await interaction.reply({ ...ephemeral, content: "Unbanned user ID " + userId + "." }); return;
       }
       if (sub === "purge") {
         if (!interaction.channel || !interaction.channel.bulkDelete) throw new Error("Use purge in a normal text channel.");
         const amount = interaction.options.getInteger("amount", true);
         const deleted = await interaction.channel.bulkDelete(amount, true);
+        await logStaffAction(interaction.guild, interaction.user, "Purge", interaction.channel.name + " (" + interaction.channel.id + ")", "Bulk message deletion", "Requested: " + amount + " • Deleted: " + deleted.size);
         await interaction.reply({ ...ephemeral, content: "🧹 Deleted " + deleted.size + " recent messages. Messages older than 14 days cannot be bulk-deleted." }); return;
       }
     }
