@@ -311,9 +311,10 @@ client.on("interactionCreate", async interaction => {
       if (!interaction.guild) throw new Error("Use this command inside a server.");
       const guild = interaction.guild;
       const owner = await guild.fetchOwner();
-      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("ℹ️ " + guild.name)
-        .setThumbnail(guild.iconURL({ size: 256 }))
-        .addFields(
+      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("ℹ️ " + guild.name);
+      const guildIcon = guild.iconURL({ size: 256 });
+      if (guildIcon) embed.setThumbnail(guildIcon);
+      embed.addFields(
           { name: "Owner", value: owner.user.tag, inline: true },
           { name: "Members", value: String(guild.memberCount), inline: true },
           { name: "Created", value: "<t:" + Math.floor(guild.createdTimestamp / 1000) + ":D>", inline: true },
