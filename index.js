@@ -445,6 +445,7 @@ client.on("interactionCreate", async interaction => {
     if (!isAllowedInvite(invite)) throw new Error("Please provide a valid HTTPS Discord invite (discord.gg or discord.com/invite).");
     if (!interaction.guild) throw new Error("Submit partnership applications inside the Altarfall server.");
     const safeName = serverName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 35) || "application";
+    const config = getSettings(interaction.guildId);
     const ticket = await interaction.guild.channels.create({
       name: "partner-" + safeName,
       type: ChannelType.GuildText,
@@ -469,7 +470,6 @@ client.on("interactionCreate", async interaction => {
     const closeRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("partner:close:" + submissionId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Secondary)
     );
-    const config = getSettings(interaction.guildId);
     const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
     const alreadyPinged = embed.data?.description?.includes("<@" + pingId + ">") || false;
     const ping = config.ticketPing && pingId && !alreadyPinged ? " <@" + pingId + ">" : "";
