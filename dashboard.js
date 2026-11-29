@@ -9,7 +9,8 @@ const PAGE = String.raw`<!doctype html>
 :root{color-scheme:dark;--bg:#101114;--panel:#191b20;--line:#2b2e35;--orange:#ff8c00;--muted:#a5a8b0}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f5f5;font:15px system-ui, sans-serif}header{padding:20px 5vw;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}h1{font-size:20px;margin:0}main{max-width:1100px;margin:32px auto;padding:0 20px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0}h2{font-size:17px;margin:0 0 16px}label{display:block;color:var(--muted);margin:12px 0 6px}input,textarea,select{width:100%;background:#101114;color:white;border:1px solid #393d46;border-radius:8px;padding:11px;font:inherit}textarea{min-height:210px;font-family:ui-monospace,monospace}button{background:var(--orange);border:0;color:#171717;font-weight:700;padding:11px 16px;border-radius:8px;cursor:pointer;margin-top:14px}button.secondary{background:#30343c;color:white}small,.muted{color:var(--muted)}#app{display:none}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.status{color:#8de0a2}#notice{margin-top:12px;white-space:pre-wrap}@media(max-width:700px){.grid{grid-template-columns:1fr}}
 </style></head><body><header><h1>🧡 Altarfall Embeds</h1><button class="secondary" id="logout" onclick="logout()" style="display:none">Log out</button></header>
-<main><section class="panel" id="login"><h2>Owner login</h2><p class="muted">Sign in to manage the Altarfall Discord bot.</p><label>Username</label><input id="username" autocomplete="username"><label>Password</label><input id="password" type="password" autocomplete="current-password"><button onclick="login()">Sign in</button><div id="loginNotice"></div></section>
+<main><section class="panel" id="login"><h2>Owner login</h2><p class="muted">Sign in to manage the Altarfall Discord bot.</p><label>Username</label><input id="username" autocomplete="username"><label>Password</label><input id="password" type="password" autocomplete="current-password"><button onclick="login()">Sign in</button><div id="loginNotice"></div><hr style="border-color:#2b2e35;margin:22px 0"><h2>Community website chat</h2><p class="muted">Sign in securely with Discord to chat from this website. You do not need to open the Discord app. You must be a member of the Altarfall server.</p><a href="/auth/discord" style="display:inline-block;background:#5865f2;color:white;text-decoration:none;padding:11px 16px;border-radius:8px;font-weight:700">Continue with Discord</a></section>
+<section class="panel" id="communityChat" style="display:none"><h2>Altarfall community chat</h2><p id="chatIdentity" class="muted"></p><div id="chatMessages" style="height:320px;overflow:auto;background:#101114;border:1px solid #393d46;border-radius:8px;padding:12px;white-space:pre-wrap"></div><label>Message</label><textarea id="chatInput" maxlength="1200" style="min-height:80px"></textarea><button onclick="sendChat()">Send message</button><button class="secondary" onclick="chatLogout()">Sign out of chat</button><p class="muted">Messages are posted to the server's configured website-chat channel. Please follow the server rules.</p></section>
 <section id="app"><div class="panel"><h2>Bot status</h2><div id="status" class="status">Checking…</div></div>
 <div class="grid"><section class="panel"><h2>Send an embed</h2><label>Server</label><select id="guild"></select><label>Channel</label><select id="channel"></select><label>Title</label><input id="title" maxlength="256" placeholder="Announcement title"><label>Description</label><textarea id="description" style="min-height:120px" placeholder="Message text"></textarea><label>Colour (hex)</label><input id="color" value="#ff8c00"><button onclick="sendEmbed()">Send embed</button></section>
 <section class="panel"><h2>Send custom JSON</h2><p class="muted">Paste a Discord message JSON object. Supports embeds and Components V2.</p><label>JSON</label><textarea id="json" spellcheck="false" placeholder='{"embeds":[{"title":"Hello","description":"From the dashboard","color":16746496}]}'></textarea><button onclick="sendJson()">Send JSON</button><p class="muted">Maximum JSON size: 100 KB. Invalid or unsupported payloads are rejected.</p></section></div><section class="panel"><h2>Server management</h2>
@@ -43,6 +44,14 @@ async function postPanel(type){try{const d=await api('/api/panel',{method:'POST'
 async function loadTickets(){try{const d=await api('/api/tickets?guildId='+encodeURIComponent($('guild').value));$('tickets').textContent=d.tickets.map(t=>'#'+t.channelName+' — '+t.userId).join('\n')||'No open tickets.'}catch(e){note(e.message)}}
 async function loadPartners(){try{const d=await api('/api/partnerships?guildId='+encodeURIComponent($('guild').value));$('partners').textContent=d.items.map(p=>p.serverName+' — '+p.status+' — '+p.invite).join('\n')||'No applications.'}catch(e){note(e.message)}}
 
+
+let chatPoll=null;
+async function initChat(){try{const me=await api('/api/chat/me');$('communityChat').style.display='block';$('chatIdentity').textContent='Signed in as '+me.username+' • Verified Discord member';$('login').querySelector('a').style.display='none';await refreshChat();chatPoll=setInterval(()=>refreshChat().catch(()=>{}),5000)}catch(e){}}
+async function refreshChat(){const d=await api('/api/chat/messages');$('chatMessages').innerHTML=d.messages.map(m=>'<div style="padding:8px 2px;border-bottom:1px solid #2b2e35"><strong>'+esc(m.author)+'</strong> <small>'+esc(m.time)+'</small><div>'+esc(m.content)+'</div></div>').join('')||'<span class="muted">No messages yet.</span>';$('chatMessages').scrollTop=$('chatMessages').scrollHeight}
+async function sendChat(){try{const content=$('chatInput').value.trim();if(!content)return;await api('/api/chat/messages',{method:'POST',body:JSON.stringify({content})});$('chatInput').value='';await refreshChat()}catch(e){alert(e.message)}}
+async function chatLogout(){await api('/api/chat/logout',{method:'POST',body:'{}'}).catch(()=>{});if(chatPoll)clearInterval(chatPoll);$('communityChat').style.display='none';$('login').querySelector('a').style.display='inline-block'}
+
+if(new URLSearchParams(location.search).get('chat')==='1')initChat();
 (async()=>{try{await showApp()}catch(e){if(e.message!=='Authentication required')$('loginNotice').textContent=e.message}})();
 </script></body></html>`;
 
@@ -82,10 +91,49 @@ function startDashboard(client, validatePayload) {
   });
   app.use("/api", (req, res, next) => {
     if (req.path === "/login") return next();
+    if (req.path.startsWith("/chat/") && req.session?.discordChatUser) return next();
     if (!req.session?.authenticated) return res.status(401).json({ error: "Authentication required" });
     next();
   });
   app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
+
+  const chatGuildId = process.env.CHAT_GUILD_ID || process.env.GUILD_ID || "";
+  const chatChannelId = process.env.CHAT_CHANNEL_ID || "";
+  const discordClientId = process.env.DISCORD_CLIENT_ID || process.env.CLIENT_ID || "";
+  const discordClientSecret = process.env.DISCORD_CLIENT_SECRET || "";
+  const discordRedirectUri = process.env.DISCORD_REDIRECT_URI || "";
+  app.get("/auth/discord", (req,res)=>{
+    if(!discordClientId||!discordClientSecret||!discordRedirectUri||!chatGuildId||!chatChannelId)return res.status(503).send("Website chat is not configured yet. Set DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI, CHAT_GUILD_ID and CHAT_CHANNEL_ID.");
+    const state=crypto.randomBytes(24).toString("hex");req.session.discordOAuthState=state;
+    const params=new URLSearchParams({client_id:discordClientId,redirect_uri:discordRedirectUri,response_type:"code",scope:"identify guilds.members.read",state});
+    res.redirect("https://discord.com/oauth2/authorize?"+params.toString());
+  });
+  app.get("/auth/discord/callback",async(req,res)=>{
+    try{
+      if(!req.query.code||!req.query.state||req.query.state!==req.session.discordOAuthState)throw new Error("Discord sign-in expired. Please try again.");
+      delete req.session.discordOAuthState;
+      const tokenResponse=await fetch("https://discord.com/api/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:discordClientId,client_secret:discordClientSecret,grant_type:"authorization_code",code:String(req.query.code),redirect_uri:discordRedirectUri})});
+      const token=await tokenResponse.json();if(!tokenResponse.ok||!token.access_token)throw new Error("Discord could not verify your sign-in.");
+      const headers={Authorization:"Bearer "+token.access_token};
+      const userResponse=await fetch("https://discord.com/api/users/@me",{headers});
+      const memberResponse=await fetch("https://discord.com/api/users/@me/guilds/"+chatGuildId+"/member",{headers});
+      const user=await userResponse.json();if(!userResponse.ok||!user.id)throw new Error("Could not read your Discord account.");
+      if(!memberResponse.ok)throw new Error("You must join the Altarfall Discord server before using website chat.");
+      req.session.discordChatUser={id:user.id,username:user.global_name||user.username,avatar:user.avatar?("https://cdn.discordapp.com/avatars/"+user.id+"/"+user.avatar+".png?size=64"):null};
+      req.session.save(err=>{if(err)return res.status(500).send("Could not save your sign-in session.");res.redirect("/?chat=1");});
+    }catch(e){res.status(400).send("Discord sign-in failed: "+String(e.message||e));}
+  });
+  app.get("/api/chat/me",(req,res)=>{if(!req.session.discordChatUser)return res.status(401).json({error:"Sign in with Discord first."});res.json(req.session.discordChatUser);});
+  app.post("/api/chat/logout",(req,res)=>{delete req.session.discordChatUser;res.json({ok:true});});
+  app.get("/api/chat/messages",async(req,res)=>{
+    try{const channel=await client.channels.fetch(chatChannelId);if(!channel?.isTextBased())throw new Error("Website chat channel is unavailable.");const messages=await channel.messages.fetch({limit:50});res.json({messages:[...messages.values()].reverse().map(m=>({author:m.embeds[0]?.author?.name||m.author.username,content:m.embeds[0]?.description||m.content||"",time:m.createdAt.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}))});}
+    catch(e){res.status(400).json({error:e.message||"Could not load chat."});}
+  });
+  app.post("/api/chat/messages",async(req,res)=>{
+    try{const user=req.session.discordChatUser;if(!user)return res.status(401).json({error:"Sign in with Discord first."});const content=String(req.body.content||"").trim();if(!content||content.length>1200)throw new Error("Messages must be between 1 and 1200 characters.");const now=Date.now();if(req.session.lastChatAt&&now-req.session.lastChatAt<2500)throw new Error("Please wait a moment before sending another message.");req.session.lastChatAt=now;const channel=await client.channels.fetch(chatChannelId);if(!channel?.isTextBased())throw new Error("Website chat channel is unavailable.");await channel.send({embeds:[{color:0xff8c00,author:{name:user.username,icon_url:user.avatar||undefined},description:content,footer:{text:"Website chat • Discord verified"},timestamp:new Date().toISOString()}],allowedMentions:{parse:[]}});res.json({ok:true});}
+    catch(e){res.status(400).json({error:e.message||"Could not send chat message."});}
+  });
+
   app.get("/api/status", (_req, res) => res.json({ user: client.user?.tag || "Connecting", guildCount: client.guilds.cache.size }));
   app.get("/api/guilds", (_req, res) => res.json({ guilds: [...client.guilds.cache.values()].map(g => ({ id: g.id, name: g.name })) }));
   app.get("/api/guilds/:id/channels", async (req, res) => {
