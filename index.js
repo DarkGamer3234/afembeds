@@ -194,12 +194,13 @@ async function saveGuildSettings() {
   await fs.rename(temp, SETTINGS_FILE);
 }
 function getSettings(guildId) {
-  if (!guildSettings[guildId]) guildSettings[guildId] = {
+  const defaults = {
     partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
     staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "",
     partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true,
     autoModEnabled: true, filterBadWords: true, filterInvites: true, filterLinks: false, filterMentions: true, filterSpam: true, customBadWords: []
   };
+  guildSettings[guildId] = { ...defaults, ...(guildSettings[guildId] || {}) };
   return guildSettings[guildId];
 }
 function makePartnerPanel() {
