@@ -14,7 +14,7 @@ const { startDashboard } = require("./dashboard");
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 const DATA_FILE = path.join(__dirname, "giveaways.json");
 const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
 const OWNER_ID = process.env.OWNER_ID || "";
@@ -32,6 +32,7 @@ const activeTimers = new Map();
 let giveaways = {};
 let partnershipSubmissions = {};
 const recentMessages = new Map();
+const pendingDmJobs = new Map();
 
 const commands = [
   new SlashCommandBuilder()
@@ -96,6 +97,15 @@ const commands = [
   new SlashCommandBuilder().setName("ticket").setDescription("Ticket system.")
     .addSubcommand(s => s.setName("panel").setDescription("Post a support ticket panel.")
       .addChannelOption(o => o.setName("channel").setDescription("Where to post the ticket panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))),
+  new SlashCommandBuilder().setName("dm").setDescription("Send a direct message to a member, role or server members.")
+    .addSubcommand(sub => sub.setName("user").setDescription("DM one specific member.")
+      .addUserOption(o => o.setName("member").setDescription("Who to message").setRequired(true))
+      .addStringOption(o => o.setName("message").setDescription("Message to send").setMaxLength(1800).setRequired(true)))
+    .addSubcommand(sub => sub.setName("role").setDescription("DM members with a specific role.")
+      .addRoleOption(o => o.setName("role").setDescription("Which role to message").setRequired(true))
+      .addStringOption(o => o.setName("message").setDescription("Message to send").setMaxLength(1800).setRequired(true)))
+    .addSubcommand(sub => sub.setName("everyone").setDescription("DM all non-bot server members.")
+      .addStringOption(o => o.setName("message").setDescription("Message to send").setMaxLength(1800).setRequired(true))),
   new SlashCommandBuilder().setName("hostedon").setDescription("Owner only: show where this bot is hosted."),
 
   new SlashCommandBuilder().setName("poll").setDescription("Create a reaction poll.")
@@ -344,6 +354,44 @@ client.once("clientReady", async () => {
 });
 
 client.on("interactionCreate", async interaction => {
+  if (interaction.isButton() && interaction.customId.startsWith("dm:")) {
+    const jobId = interaction.customId.split(":")[1];
+    const job = pendingDmJobs.get(jobId);
+    if (!job || job.requesterId !== interaction.user.id) {
+      await interaction.reply({ content: "This DM confirmation has expired or belongs to someone else.", flags: MessageFlags.Ephemeral }); return;
+    }
+    if (interaction.customId === "dm:cancel:" + jobId) {
+      pendingDmJobs.delete(jobId);
+      await interaction.update({ content: "DM broadcast cancelled.", embeds: [], components: [] }); return;
+    }
+    if (interaction.customId !== "dm:confirm:" + jobId) return;
+    pendingDmJobs.delete(jobId);
+    await interaction.update({ content: "Starting DM delivery… I'll report how many succeeded and failed.", embeds: [], components: [] });
+    try {
+      let recipients = [];
+      if (job.type === "user") {
+        const user = await client.users.fetch(job.targetId);
+        recipients = [user];
+      } else {
+        const members = await interaction.guild.members.fetch();
+        recipients = [...members.values()]
+          .filter(member => !member.user.bot && (job.type === "everyone" || member.roles.cache.has(job.targetId)))
+          .map(member => member.user);
+      }
+      let sent = 0, failed = 0, skipped = 0;
+      for (const user of recipients) {
+        if (user.bot) { skipped++; continue; }
+        try { await user.send({ content: job.message, allowedMentions: { parse: [] } }); sent++; }
+        catch { failed++; }
+        await new Promise(resolve => setTimeout(resolve, 1200));
+      }
+      await interaction.followUp({ content: "DM delivery finished. Sent: **" + sent + "** • Failed/DMs closed: **" + failed + "** • Skipped bots: **" + skipped + "**.", flags: MessageFlags.Ephemeral });
+    } catch (error) {
+      console.error("DM delivery failed:", error);
+      await interaction.followUp({ content: "Couldn't complete the DM delivery. Check that the Server Members Intent is enabled and that I have access to the members.", flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+    return;
+  }
   if (interaction.isButton() && interaction.customId.startsWith("giveaway:")) {
     const [prefix, action, messageId] = interaction.customId.split(":");
     const g = giveaways[messageId];
@@ -630,6 +678,34 @@ client.on("interactionCreate", async interaction => {
       const channel = interaction.options.getChannel("channel", true), config = getSettings(interaction.guildId);
       config.ticketPanelChannelId = channel.id; await saveGuildSettings(); await ensurePanel(interaction.guild, "ticket", channel.id);
       await interaction.reply({ ...ephemeral, content: "Ticket panel configured in <#" + channel.id + ">." }); return;
+    }
+
+    if (interaction.commandName === "dm") {
+      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use DM tools." }); return; }
+      const sub = interaction.options.getSubcommand();
+      const message = interaction.options.getString("message", true).trim();
+      if (!message) throw new Error("Please provide a message.");
+      let type, targetId = null, targetLabel;
+      if (sub === "user") {
+        const member = interaction.options.getUser("member", true);
+        type = "user"; targetId = member.id; targetLabel = member.tag;
+      } else if (sub === "role") {
+        const role = interaction.options.getRole("role", true);
+        type = "role"; targetId = role.id; targetLabel = "members with " + role.name;
+      } else {
+        type = "everyone"; targetLabel = "all non-bot members";
+      }
+      if (type !== "user" && !interaction.guild.members.me?.permissions.has(Permissions.ViewChannel)) {
+        await interaction.reply({ ...ephemeral, content: "I need access to server members before I can send this broadcast." }); return;
+      }
+      const jobId = interaction.id;
+      pendingDmJobs.set(jobId, { requesterId: interaction.user.id, guildId: interaction.guildId, type, targetId, message });
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("dm:confirm:" + jobId).setLabel("Confirm and send").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("dm:cancel:" + jobId).setLabel("Cancel").setStyle(ButtonStyle.Secondary)
+      );
+      await interaction.reply({ ...ephemeral, content: "⚠️ **Confirm direct messages**\nTarget: **" + targetLabel + "**\nMessage preview:\n> " + message.replace(/\n/g, "\n> ") + "\n\nThis sends a separate DM to each matching member. Some members may have DMs disabled. Only send relevant server updates and respect members who do not want DMs.", components: [row] });
+      return;
     }
 
     if (interaction.commandName === "hostedon") {
