@@ -315,7 +315,8 @@ function hasPermission(interaction, permission) {
 }
 function hasModRole(interaction) {
   const roles = interaction.member?.roles;
-  return !!(roles?.cache?.has(MOD_ROLE_ID) || (Array.isArray(roles) && roles.includes(MOD_ROLE_ID)));
+  const roleId = interaction.guildId ? (getSettings(interaction.guildId).staffRoleId || MOD_ROLE_ID) : MOD_ROLE_ID;
+  return !!(roles?.cache?.has(roleId) || (Array.isArray(roles) && roles.includes(roleId)));
 }
 
 client.once("clientReady", async () => {
@@ -451,7 +452,7 @@ client.on("interactionCreate", async interaction => {
       permissionOverwrites: [
         { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
         { id: interaction.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.AttachFiles, Permissions.EmbedLinks] },
-        { id: MOD_ROLE_ID, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] },
+        { id: config.staffRoleId || MOD_ROLE_ID, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] },
         { id: client.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageChannels, Permissions.ManageMessages] }
       ]
     });
