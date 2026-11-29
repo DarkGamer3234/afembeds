@@ -29,7 +29,7 @@ async function login(){try{await api('/api/login',{method:'POST',body:JSON.strin
 async function logout(){await api('/api/logout',{method:'POST',body:'{}'}).catch(()=>{});$('app').style.display='none';$('login').style.display='block';$('logout').style.display='none'}
 async function showApp(){ $('login').style.display='none';$('app').style.display='block';$('logout').style.display='block';const s=await api('/api/status');$('status').textContent=s.user+' • '+s.guildCount+' server(s)';const g=await api('/api/guilds');$('guild').innerHTML=g.guilds.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('');await loadChannels()}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function loadChannels(){const g=$('guild').value;if(!g)return;const d=await api('/api/guilds/'+g+'/channels');$('channel').innerHTML=d.channels.map(x=>'<option value="'+x.id+'">#'+esc(x.name)+'</option>').join('')}
+async function loadChannels(){const g=$('guild').value;if(!g)return;const d=await api('/api/guilds/'+g+'/channels');$('channel').innerHTML=d.channels.map(x=>'<option value="'+x.id+'">#'+esc(x.name)+'</option>').join('');const cfg=await api('/api/settings/'+g);$('partnerChannel').value=cfg.partnerPanelChannelId||'';$('ticketChannel').value=cfg.ticketPanelChannelId||'';$('reviewChannel').value=cfg.reviewChannelId||'';$('staffRole').value=cfg.staffRoleId||'';$('pingUser').value=cfg.partnerPingUserId||''}
 $('guild').addEventListener('change',()=>loadChannels().catch(e=>note(e.message)));
 async function sendEmbed(){try{const hex=$('color').value.replace('#','');if(!/^[0-9a-fA-F]{6}$/.test(hex))throw Error('Colour must be a 6-digit hex value.');const payload={embeds:[{title:$('title').value,description:$('description').value,color:parseInt(hex,16)}]};await api('/api/send',{method:'POST',body:JSON.stringify({guildId:$('guild').value,channelId:$('channel').value,payload})});note('Embed sent successfully.')}catch(e){note(e.message)}}
 async function sendJson(){try{const payload=JSON.parse($('json').value);await api('/api/send',{method:'POST',body:JSON.stringify({guildId:$('guild').value,channelId:$('channel').value,payload})});note('Custom JSON message sent successfully.')}catch(e){note(e.message)}}
@@ -109,11 +109,8 @@ function startDashboard(client, validatePayload) {
   });
 
   async function authorizeDashboardStaff(guildId, userId) {
-    const guild = await client.guilds.fetch(guildId);
-    const member = await guild.members.fetch(userId);
-    const cfg = client.dashboardGetSettings(guildId);
-    if (!member.roles.cache.has(cfg.staffRoleId || "1530946917259804682")) throw new Error("Your Discord account must have the configured staff role to use this action.");
-    return guild;
+    // All /api routes are behind the owner dashboard login; verify the selected guild exists.
+    return await client.guilds.fetch(guildId);
   }
   app.get("/api/settings/:guildId", async(req,res)=>{try{const cfg=client.dashboardGetSettings(req.params.guildId);res.json(cfg);}catch(e){res.status(400).json({error:e.message});}});
   app.post("/api/dm",async(req,res)=>{
@@ -121,7 +118,7 @@ function startDashboard(client, validatePayload) {
       const {guildId,type,targetId,message}=req.body||{};
       const guild=await authorizeDashboardStaff(guildId,req.session.discordUserId||"");
       if(!["user","role","everyone"].includes(type)||typeof message!=="string"||!message.trim()||message.length>1800)throw new Error("Invalid DM request.");
-      const members=await guild.members.fetch();
+      const members=type==="user"?null:await guild.members.fetch();
       const users=type==="user"?[await client.users.fetch(targetId)]:[...members.values()].filter(m=>!m.user.bot&&(type==="everyone"||m.roles.cache.has(targetId))).map(m=>m.user);
       let sent=0,failed=0,skipped=0;
       for(const user of users){if(user.bot){skipped++;continue;}try{await user.send({content:message,allowedMentions:{parse:[]}});sent++;}catch{failed++;}await new Promise(r=>setTimeout(r,1200));}
