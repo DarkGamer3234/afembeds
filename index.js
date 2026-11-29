@@ -1016,6 +1016,8 @@ client.on("error", error => console.error("Discord client error:", error));
     await registerCommands();
     await client.login(DISCORD_TOKEN);
     client.dashboardGetSettings = getSettings;
+client.dashboardLogStaffAction = logStaffAction;
+client.dashboardAddWarning = async (guildId, userId, moderatorId, reason) => { const key = guildId + ":" + userId; if (!warningRecords[key]) warningRecords[key] = []; warningRecords[key].push({ moderatorId, reason, timestamp: Date.now() }); await saveWarnings(); return warningRecords[key].length; };
 client.dashboardSaveSettings = saveGuildSettings;
 client.dashboardEnsurePanel = ensurePanel;
 client.dashboardTickets = () => ticketRecords;
