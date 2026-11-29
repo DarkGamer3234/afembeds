@@ -355,16 +355,16 @@ client.once("clientReady", async () => {
 
 client.on("interactionCreate", async interaction => {
   if (interaction.isButton() && interaction.customId.startsWith("dm:")) {
-    const jobId = interaction.customId.split(":")[1];
+    const [, action, jobId] = interaction.customId.split(":");
     const job = pendingDmJobs.get(jobId);
     if (!job || job.requesterId !== interaction.user.id) {
       await interaction.reply({ content: "This DM confirmation has expired or belongs to someone else.", flags: MessageFlags.Ephemeral }); return;
     }
-    if (interaction.customId === "dm:cancel:" + jobId) {
+    if (action === "cancel") {
       pendingDmJobs.delete(jobId);
       await interaction.update({ content: "DM broadcast cancelled.", embeds: [], components: [] }); return;
     }
-    if (interaction.customId !== "dm:confirm:" + jobId) return;
+    if (action !== "confirm") return;
     pendingDmJobs.delete(jobId);
     await interaction.update({ content: "Starting DM delivery… I'll report how many succeeded and failed.", embeds: [], components: [] });
     try {
@@ -373,7 +373,8 @@ client.on("interactionCreate", async interaction => {
         const user = await client.users.fetch(job.targetId);
         recipients = [user];
       } else {
-        const members = await interaction.guild.members.fetch();
+        const guild = await client.guilds.fetch(job.guildId);
+        const members = await guild.members.fetch();
         recipients = [...members.values()]
           .filter(member => !member.user.bot && (job.type === "everyone" || member.roles.cache.has(job.targetId)))
           .map(member => member.user);
