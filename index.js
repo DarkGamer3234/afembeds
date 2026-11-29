@@ -12,10 +12,18 @@ const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 const DATA_FILE = path.join(__dirname, "giveaways.json");
+const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
+const OWNER_ID = process.env.OWNER_ID || "";
+const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID || "";
+const AUTOMOD_ENABLED = process.env.AUTOMOD_ENABLED === "true";
+const AUTOMOD_BLOCK_INVITES = process.env.AUTOMOD_BLOCK_INVITES === "true";
+const AUTOMOD_SPAM_LIMIT = Math.max(3, Math.min(10, Number(process.env.AUTOMOD_SPAM_LIMIT || 5)));
 const activeTimers = new Map();
 let giveaways = {};
+let partnershipSubmissions = {};
+const recentMessages = new Map();
 
 const commands = [
   new SlashCommandBuilder()
@@ -43,6 +51,41 @@ const commands = [
       .addStringOption(o => o.setName("server_name").setDescription("Partner server name").setMaxLength(100).setRequired(true))
       .addStringOption(o => o.setName("invite").setDescription("Discord invite link").setMaxLength(200).setRequired(true))
       .addStringOption(o => o.setName("description").setDescription("Short description of the partner server").setMaxLength(1000).setRequired(true))),
+
+  new SlashCommandBuilder().setName("partner").setDescription("Partnership applications and announcements.")
+    .addSubcommand(s => s.setName("submit").setDescription("Submit your server for an Altarfall partnership.")
+      .addStringOption(o => o.setName("server_name").setDescription("Your server name").setMaxLength(100).setRequired(true))
+      .addStringOption(o => o.setName("invite").setDescription("Permanent Discord invite").setMaxLength(200).setRequired(true))
+      .addStringOption(o => o.setName("description").setDescription("Tell us about your server").setMaxLength(1000).setRequired(true))
+      .addStringOption(o => o.setName("contact").setDescription("Optional contact or extra details").setMaxLength(300)))
+    .addSubcommand(s => s.setName("announce").setDescription("Staff: announce an approved partner.")
+      .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+      .addStringOption(o => o.setName("server_name").setDescription("Partner server name").setMaxLength(100).setRequired(true))
+      .addStringOption(o => o.setName("invite").setDescription("Discord invite").setMaxLength(200).setRequired(true))
+      .addStringOption(o => o.setName("description").setDescription("Partner description").setMaxLength(1000).setRequired(true))),
+
+  new SlashCommandBuilder().setName("mod").setDescription("Moderation tools.")
+    .setDefaultMemberPermissions(Permissions.ModerateMembers)
+    .addSubcommand(s => s.setName("ban").setDescription("Ban a member.")
+      .addUserOption(o => o.setName("user").setDescription("Member to ban").setRequired(true))
+      .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500)))
+    .addSubcommand(s => s.setName("kick").setDescription("Kick a member.")
+      .addUserOption(o => o.setName("user").setDescription("Member to kick").setRequired(true))
+      .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500)))
+    .addSubcommand(s => s.setName("timeout").setDescription("Timeout a member.")
+      .addUserOption(o => o.setName("user").setDescription("Member to timeout").setRequired(true))
+      .addStringOption(o => o.setName("duration").setDescription("Examples: 10m, 2h, 1d").setRequired(true))
+      .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500)))
+    .addSubcommand(s => s.setName("unban").setDescription("Unban a user by ID.")
+      .addStringOption(o => o.setName("user_id").setDescription("Discord user ID").setRequired(true))
+      .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500)))
+    .addSubcommand(s => s.setName("purge").setDescription("Delete recent messages.")
+      .addIntegerOption(o => o.setName("amount").setDescription("Number of messages (1–100)").setMinValue(1).setMaxValue(100).setRequired(true)))
+    .addSubcommand(s => s.setName("warn").setDescription("Send a warning to a member.")
+      .addUserOption(o => o.setName("user").setDescription("Member to warn").setRequired(true))
+      .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500).setRequired(true))),
+
+  new SlashCommandBuilder().setName("hostedon").setDescription("Owner only: show where this bot is hosted."),
 
   new SlashCommandBuilder().setName("poll").setDescription("Create a reaction poll.")
     .setDefaultMemberPermissions(Permissions.ManageMessages)
@@ -88,6 +131,23 @@ async function saveGiveaways() {
   await fs.writeFile(temp, JSON.stringify(giveaways, null, 2), "utf8");
   await fs.rename(temp, DATA_FILE);
 }
+async function loadPartnerships() {
+  try { partnershipSubmissions = JSON.parse(await fs.readFile(PARTNERS_FILE, "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") console.error("Could not read partnerships.json:", error); partnershipSubmissions = {}; }
+}
+async function savePartnerships() {
+  const temp = PARTNERS_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(partnershipSubmissions, null, 2), "utf8");
+  await fs.rename(temp, PARTNERS_FILE);
+}
+function parseModerationDuration(input) {
+  const match = /^(\\d+)(m|h|d)$/i.exec(input.trim());
+  if (!match) throw new Error("Use a duration such as 10m, 2h or 1d.");
+  const ms = Number(match[1]) * { m: 60000, h: 3600000, d: 86400000 }[match[2].toLowerCase()];
+  if (!Number.isSafeInteger(ms) || ms < 60000 || ms > 28 * 86400000) throw new Error("Timeout duration must be between 1 minute and 28 days.");
+  return ms;
+}
+function isBotOwner(userId) { return !!OWNER_ID && userId === OWNER_ID; }
 function parseDuration(input) {
   const match = /^(\d+)(s|m|h|d)$/i.exec(input.trim());
   if (!match) throw new Error("Use a duration such as 30s, 10m, 2h or 1d.");
@@ -170,6 +230,7 @@ function hasPermission(interaction, permission) {
 
 client.once("clientReady", async () => {
   console.log("Logged in as " + client.user.tag);
+  await loadPartnerships();
   for (const g of Object.values(giveaways)) if (!g.ended) scheduleGiveaway(g);
 });
 
@@ -190,6 +251,31 @@ client.on("interactionCreate", async interaction => {
     } else return;
     await saveGiveaways();
     await interaction.update({ embeds: [giveawayEmbed(g)], components: [giveawayButtons(messageId, false)] });
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("partner:")) {
+    const [, action, submissionId] = interaction.customId.split(":");
+    const submission = partnershipSubmissions[submissionId];
+    if (!submission || submission.status !== "pending") {
+      await interaction.reply({ content: "This application has already been reviewed or is unavailable.", flags: MessageFlags.Ephemeral }); return;
+    }
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) {
+      await interaction.reply({ content: "Only staff with Manage Server can review partnership applications.", flags: MessageFlags.Ephemeral }); return;
+    }
+    submission.status = action === "approve" ? "approved" : "declined";
+    submission.reviewedBy = interaction.user.id;
+    submission.reviewedAt = Date.now();
+    await savePartnerships();
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("partner:approve:" + submissionId).setLabel("Approve").setStyle(ButtonStyle.Success).setDisabled(true),
+      new ButtonBuilder().setCustomId("partner:decline:" + submissionId).setLabel("Decline").setStyle(ButtonStyle.Danger).setDisabled(true)
+    );
+    const updated = EmbedBuilder.from(interaction.message.embeds[0]).setColor(action === "approve" ? 0x2ecc71 : 0xe74c3c)
+      .addFields({ name: "Review", value: (action === "approve" ? "Approved" : "Declined") + " by " + interaction.user.tag });
+    await interaction.update({ embeds: [updated], components: [row] });
+    const applicant = await client.users.fetch(submission.userId).catch(() => null);
+    if (applicant) await applicant.send("Your Altarfall partnership application for **" + submission.serverName + "** was **" + submission.status + "**.").catch(() => {});
     return;
   }
 
@@ -252,6 +338,76 @@ client.on("interactionCreate", async interaction => {
         await interaction.reply({ ...ephemeral, content: "Rerolled! New winner: <@" + winner + ">." });
         return;
       }
+    }
+
+    if (interaction.commandName === "hostedon") {
+      if (!isBotOwner(interaction.user.id)) { await interaction.reply({ ...ephemeral, content: "This command is restricted to the bot owner." }); return; }
+      await interaction.reply({ ...ephemeral, content: "🖥️ **Altarfall Embeds is hosted on FadeHost.**" });
+      return;
+    }
+
+    if (interaction.commandName === "mod") {
+      const sub = interaction.options.getSubcommand();
+      const reason = interaction.options.getString("reason") || "No reason provided.";
+      if (sub === "ban" || sub === "kick" || sub === "timeout" || sub === "warn") {
+        const user = interaction.options.getUser("user", true);
+        const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+        if (!member) throw new Error("That user is not currently in this server.");
+        if (member.id === interaction.user.id) throw new Error("You cannot moderate yourself.");
+        if (member.id === interaction.guild.ownerId) throw new Error("You cannot moderate the server owner.");
+        if (!member.moderatable && sub !== "warn") throw new Error("I cannot moderate that member. Check my role is above theirs.");
+        if (sub === "ban") { await member.ban({ reason: reason + " | Moderator: " + interaction.user.tag }); await interaction.reply({ ...ephemeral, content: "🔨 Banned **" + user.tag + "**. Reason: " + reason }); }
+        else if (sub === "kick") { await member.kick(reason + " | Moderator: " + interaction.user.tag); await interaction.reply({ ...ephemeral, content: "👢 Kicked **" + user.tag + "**. Reason: " + reason }); }
+        else if (sub === "timeout") {
+          const ms = parseModerationDuration(interaction.options.getString("duration", true));
+          await member.timeout(ms, reason + " | Moderator: " + interaction.user.tag);
+          await interaction.reply({ ...ephemeral, content: "⏳ Timed out **" + user.tag + "** for " + interaction.options.getString("duration", true) + ". Reason: " + reason });
+        } else {
+          await user.send("You have received a warning in **" + interaction.guild.name + "**. Reason: " + reason).catch(() => {});
+          await interaction.reply({ ...ephemeral, content: "⚠️ Warned **" + user.tag + "**. Reason: " + reason });
+        }
+        return;
+      }
+      if (sub === "unban") {
+        const userId = interaction.options.getString("user_id", true);
+        await interaction.guild.members.unban(userId, reason);
+        await interaction.reply({ ...ephemeral, content: "Unbanned user ID " + userId + "." }); return;
+      }
+      if (sub === "purge") {
+        if (!interaction.channel || !interaction.channel.bulkDelete) throw new Error("Use purge in a normal text channel.");
+        const amount = interaction.options.getInteger("amount", true);
+        const deleted = await interaction.channel.bulkDelete(amount, true);
+        await interaction.reply({ ...ephemeral, content: "🧹 Deleted " + deleted.size + " recent messages. Messages older than 14 days cannot be bulk-deleted." }); return;
+      }
+    }
+
+    if (interaction.commandName === "partner" && interaction.options.getSubcommand() === "submit") {
+      if (!PARTNERSHIP_REVIEW_CHANNEL_ID) throw new Error("Partnership submissions are not configured yet. The server owner must set PARTNERSHIP_REVIEW_CHANNEL_ID in FadeHost.");
+      const serverName = interaction.options.getString("server_name", true);
+      const invite = interaction.options.getString("invite", true);
+      const description = interaction.options.getString("description", true);
+      const contact = interaction.options.getString("contact") || "Not provided";
+      if (!isAllowedInvite(invite)) throw new Error("Please provide a valid HTTPS Discord invite (discord.gg or discord.com/invite).");
+      const reviewChannel = await client.channels.fetch(PARTNERSHIP_REVIEW_CHANNEL_ID).catch(() => null);
+      if (!reviewChannel || !reviewChannel.isTextBased() || !reviewChannel.send) throw new Error("The configured partnership review channel is unavailable.");
+      const submissionId = interaction.id;
+      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partnership Application")
+        .addFields(
+          { name: "Server", value: serverName },
+          { name: "Invite", value: invite },
+          { name: "Description", value: description },
+          { name: "Contact / extra details", value: contact },
+          { name: "Applicant", value: interaction.user.tag + " (" + interaction.user.id + ")" }
+        ).setFooter({ text: "Application ID: " + submissionId }).setTimestamp();
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("partner:approve:" + submissionId).setLabel("Approve").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("partner:decline:" + submissionId).setLabel("Decline").setStyle(ButtonStyle.Danger)
+      );
+      const reviewMessage = await reviewChannel.send({ embeds: [embed], components: [row] });
+      partnershipSubmissions[submissionId] = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", channelId: reviewChannel.id, messageId: reviewMessage.id };
+      await savePartnerships();
+      await interaction.reply({ ...ephemeral, content: "✅ Your partnership application has been submitted to the Altarfall staff team for review." });
+      return;
     }
 
     if (interaction.commandName === "partner") {
@@ -351,6 +507,34 @@ client.on("interactionCreate", async interaction => {
     const message = "Couldn't complete that command: " + (error.message || "Unknown error.");
     if (interaction.deferred || interaction.replied) await interaction.editReply(message).catch(() => {});
     else await interaction.reply({ content: message, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+});
+
+const spamBuckets = new Map();
+client.on("messageCreate", async message => {
+  if (!AUTOMOD_ENABLED || !message.guild || message.author.bot || !message.member) return;
+  const content = message.content || "";
+  const invitePattern = /(?:https?:\\/\\/)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)[\\w-]+/i;
+  if (AUTOMOD_BLOCK_INVITES && invitePattern.test(content) && !message.member.permissions.has(Permissions.ManageGuild)) {
+    await message.delete().catch(() => {});
+    await message.channel.send({ content: "⚠️ " + message.author + ", Discord invites are not allowed here." }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
+    return;
+  }
+  const now = Date.now();
+  const key = message.guild.id + ":" + message.author.id;
+  const bucket = (spamBuckets.get(key) || []).filter(t => now - t < 7000);
+  bucket.push(now);
+  spamBuckets.set(key, bucket);
+  if (bucket.length >= AUTOMOD_SPAM_LIMIT && !message.member.permissions.has(Permissions.ManageMessages)) {
+    const member = message.member;
+    const messages = await message.channel.messages.fetch({ limit: 10 }).catch(() => null);
+    if (messages) {
+      const own = messages.filter(m => m.author.id === message.author.id);
+      if (own.size >= AUTOMOD_SPAM_LIMIT) await message.channel.bulkDelete(own, true).catch(() => {});
+    }
+    await member.timeout(5 * 60 * 1000, "AutoMod: message spam").catch(() => {});
+    await message.channel.send({ content: "🚨 " + message.author + " was timed out for 5 minutes for spamming.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
+    spamBuckets.delete(key);
   }
 });
 
