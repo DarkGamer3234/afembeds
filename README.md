@@ -51,6 +51,23 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 
 Set the generated values in FadeHost's environment settings, allocate/expose the web port if required by your host, then restart the bot. Use HTTPS and keep the dashboard credentials and session secret private. The dashboard can only send to channels where the bot has permission to view and send messages.
 
+The website dashboard also includes direct messages, announcements, polls, moderation, giveaways, ticket viewing/closing, partnership application review, and panel/settings management. Keep the owner login credentials private.
+
+### Discord-verified website community chat
+
+Visitors can use the website chat without opening the Discord app. They sign in with Discord OAuth; the site checks that they are a member of the Altarfall server, then relays messages to a dedicated Discord channel.
+
+Add these FadeHost environment variables:
+
+- `DISCORD_CLIENT_SECRET` — OAuth2 client secret from the same Discord application as `CLIENT_ID`
+- `DISCORD_REDIRECT_URI` — exact callback URL, e.g. `https://YOUR-WEBSITE-DOMAIN/auth/discord/callback`
+- `CHAT_GUILD_ID` — Altarfall server ID
+- `CHAT_CHANNEL_ID` — dedicated channel where website chat messages should appear
+
+In Discord Developer Portal → OAuth2 → General, add the exact `DISCORD_REDIRECT_URI` to **Redirects**. The website requests the `identify` and `guilds.members.read` scopes so it can verify the account and server membership. Do not share or publish the client secret.
+
+Give the bot View Channel, Send Messages, Embed Links and Read Message History in the chat channel. The chat page refreshes messages every five seconds and limits users to one message every 2.5 seconds.
+
 ## Commands
 
 ### Embeds and announcements
