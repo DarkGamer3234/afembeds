@@ -34,7 +34,7 @@ Giveaways are stored in `giveaways.json` and active timers are restored when the
 ### Fun and information
 - `/fun coinflip`
 - `/fun roll` — defaults to a six-sided die; optionally choose 2–1000 sides.
-- `/fun 8ball`
+- `/fun eightball`
 - `/serverinfo`
 - `/userinfo`
 - `/help`
