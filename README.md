@@ -25,6 +25,31 @@ AutoMod:
 - `AUTOMOD_BLOCK_INVITES=true` — deletes Discord invite links from non-staff (default off)
 - `AUTOMOD_SPAM_LIMIT=5` — number of messages in 7 seconds that triggers a 5-minute timeout (default 5; allowed 3–10)
 
+## Owner web dashboard
+
+The owner dashboard is available at the root URL of your FadeHost web service (for example, `https://your-hostname/`). It provides bot status, server/channel selection, a visual embed sender, and a raw JSON sender for standard embeds and Components V2.
+
+Add these environment variables in FadeHost:
+
+- `DASHBOARD_USERNAME` — dashboard login username
+- `DASHBOARD_PASSWORD_HASH` — bcrypt hash of the dashboard password (never put the plain password in the environment)
+- `SESSION_SECRET` — random secret of at least 32 characters
+- `DASHBOARD_PORT` — optional; defaults to FadeHost's `PORT` or 3000
+
+Generate a password hash locally after installing the project dependencies:
+
+```bash
+node -e "require('bcryptjs').hash('CHOOSE_A_STRONG_PASSWORD', 12).then(console.log)"
+```
+
+Generate a session secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+Set the generated values in FadeHost's environment settings, allocate/expose the web port if required by your host, then restart the bot. Use HTTPS and keep the dashboard credentials and session secret private. The dashboard can only send to channels where the bot has permission to view and send messages.
+
 ## Commands
 
 ### Embeds and announcements
