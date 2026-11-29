@@ -70,7 +70,7 @@ function startDashboard(client, validatePayload) {
     secret: SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
-    cookie: { httpOnly: true, secure: "auto", sameSite: "strict", maxAge: 8 * 60 * 60 * 1000 }
+    cookie: { httpOnly: true, secure: "auto", sameSite: "lax", maxAge: 8 * 60 * 60 * 1000 }
   }));
   const attempts = new Map();
   app.get("/", (_req, res) => res.type("html").send(PAGE));
