@@ -194,12 +194,24 @@ function makeTicketPanel() {
 }
 async function ensurePanel(guild, type, channelId) {
   if (!channelId) return;
+  const config = getSettings(guild.id);
+  const messageKey = type === "partner" ? "partnerPanelMessageId" : "ticketPanelMessageId";
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !channel.send) { console.warn(type + " panel channel unavailable: " + channelId); return; }
+  if (config[messageKey]) {
+    const saved = await channel.messages.fetch(config[messageKey]).catch(() => null);
+    if (saved && saved.author.id === client.user.id) return;
+    delete config[messageKey];
+  }
   const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
   const customId = type === "partner" ? "partner:open" : "ticket:open";
-  if (recent?.some(m => m.author.id === client.user.id && m.components?.some(row => row.components?.some(c => c.customId === customId)))) return;
-  await channel.send(type === "partner" ? makePartnerPanel() : makeTicketPanel());
+  const existing = recent?.find(m => m.author.id === client.user.id && m.components?.some(row => row.components?.some(c => c.customId === customId)));
+  if (existing) config[messageKey] = existing.id;
+  else {
+    const posted = await channel.send(type === "partner" ? makePartnerPanel() : makeTicketPanel());
+    config[messageKey] = posted.id;
+  }
+  await saveGuildSettings();
 }
 function settingsEmbed(guildId) {
   const x = getSettings(guildId);
