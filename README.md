@@ -113,3 +113,14 @@ Giveaways and partnership applications are saved in JSON files in the app direct
 - Settings and open-ticket records are saved in `guild-settings.json`. Keep FadeHost's app directory persistent across restarts.
 
 The bot needs Manage Channels, View Channels, Send Messages, Embed Links and Read Message History. The configured staff role must exist in the server. The person running `/settings` or `/ticket panel` needs Manage Server.
+
+
+## Staff direct-message tools
+
+The `/dm` command is restricted to the configured Altarfall staff role and requires an explicit confirmation button before sending:
+
+- `/dm user` — message one selected member.
+- `/dm role` — message non-bot members with a selected role.
+- `/dm everyone` — message all non-bot members in the server.
+
+Bulk messages are sent sequentially with a delay; members with closed DMs are counted as failed. Use this only for relevant server communications, avoid repeated unsolicited messages, and respect members who do not want DMs. The bot needs the **Server Members Intent** enabled in Discord Developer Portal (Bot → Privileged Gateway Intents) for role/everyone targeting. The code requests `GuildMembers` intent; restart the bot after enabling it.
