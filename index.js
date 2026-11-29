@@ -20,6 +20,11 @@ const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
 const OWNER_ID = process.env.OWNER_ID || "";
 const MOD_ROLE_ID = "1530946917259804682";
 const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID || "";
+const DEFAULT_PARTNER_PANEL_CHANNEL_ID = "1568297687453925416";
+const DEFAULT_PARTNER_PING_USER_ID = "1568283817834188803";
+const SETTINGS_FILE = path.join(__dirname, "guild-settings.json");
+let guildSettings = {};
+let ticketRecords = {};
 const AUTOMOD_ENABLED = process.env.AUTOMOD_ENABLED === "true";
 const AUTOMOD_BLOCK_INVITES = process.env.AUTOMOD_BLOCK_INVITES === "true";
 const AUTOMOD_SPAM_LIMIT = Math.max(3, Math.min(10, Number(process.env.AUTOMOD_SPAM_LIMIT || 5)));
@@ -87,6 +92,10 @@ const commands = [
       .addUserOption(o => o.setName("user").setDescription("Member to warn").setRequired(true))
       .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500).setRequired(true))),
 
+  new SlashCommandBuilder().setName("settings").setDescription("Open the Altarfall bot settings panel."),
+  new SlashCommandBuilder().setName("ticket").setDescription("Ticket system.")
+    .addSubcommand(s => s.setName("panel").setDescription("Post a support ticket panel.")
+      .addChannelOption(o => o.setName("channel").setDescription("Where to post the ticket panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))),
   new SlashCommandBuilder().setName("hostedon").setDescription("Owner only: show where this bot is hosted."),
 
   new SlashCommandBuilder().setName("poll").setDescription("Create a reaction poll.")
@@ -152,6 +161,70 @@ async function savePartnerships() {
   const temp = PARTNERS_FILE + ".tmp";
   await fs.writeFile(temp, JSON.stringify(partnershipSubmissions, null, 2), "utf8");
   await fs.rename(temp, PARTNERS_FILE);
+}
+async function loadGuildSettings() {
+  try { const data = JSON.parse(await fs.readFile(SETTINGS_FILE, "utf8")); guildSettings = data.settings || {}; ticketRecords = data.tickets || {}; }
+  catch (error) { if (error.code !== "ENOENT") console.error("Could not read guild-settings.json:", error); guildSettings = {}; ticketRecords = {}; }
+}
+async function saveGuildSettings() {
+  const temp = SETTINGS_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify({ settings: guildSettings, tickets: ticketRecords }, null, 2), "utf8");
+  await fs.rename(temp, SETTINGS_FILE);
+}
+function getSettings(guildId) {
+  if (!guildSettings[guildId]) guildSettings[guildId] = {
+    partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
+    staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "",
+    partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true
+  };
+  return guildSettings[guildId];
+}
+function makePartnerPanel() {
+  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partner with Altarfall")
+    .setDescription("Interested in becoming an official Altarfall partner? Open a private ticket using the button below. Our team will review your server and get back to you.")
+    .addFields({ name: "What to prepare", value: "• Your server name\n• A permanent Discord invite\n• A short description of your community\n• Any extra contact details" })
+    .setFooter({ text: "Altarfall Partnerships • Applications are reviewed by staff" })],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("partner:open").setLabel("Apply for Partnership").setEmoji("🤝").setStyle(ButtonStyle.Primary))] };
+}
+function makeTicketPanel() {
+  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Altarfall Support")
+    .setDescription("Need help? Press **Open a ticket** and our team will create a private support channel for you.")
+    .setFooter({ text: "Altarfall Support" })],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:open").setLabel("Open a ticket").setEmoji("🎫").setStyle(ButtonStyle.Primary))] };
+}
+async function ensurePanel(guild, type, channelId) {
+  if (!channelId) return;
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased() || !channel.send) { console.warn(type + " panel channel unavailable: " + channelId); return; }
+  const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+  const customId = type === "partner" ? "partner:open" : "ticket:open";
+  if (recent?.some(m => m.author.id === client.user.id && m.components?.some(row => row.components?.some(c => c.customId === customId)))) return;
+  await channel.send(type === "partner" ? makePartnerPanel() : makeTicketPanel());
+}
+function settingsEmbed(guildId) {
+  const x = getSettings(guildId);
+  return new EmbedBuilder().setColor(0xff8c00).setTitle("⚙️ Altarfall Bot Settings")
+    .setDescription("Use the buttons to toggle features or edit channel, role and ping IDs. Changes save automatically.")
+    .addFields(
+      { name: "Partnership auto-panel", value: x.partnerAutoPanel ? "🟢 Enabled" : "🔴 Disabled", inline: true },
+      { name: "Support tickets", value: x.ticketsEnabled ? "🟢 Enabled" : "🔴 Disabled", inline: true },
+      { name: "Ticket ping", value: x.ticketPing ? "🟢 Enabled" : "🔴 Disabled", inline: true },
+      { name: "Partnership panel", value: x.partnerPanelChannelId ? "<#" + x.partnerPanelChannelId + ">" : "Not set", inline: true },
+      { name: "Ticket panel", value: x.ticketPanelChannelId ? "<#" + x.ticketPanelChannelId + ">" : "Not set", inline: true },
+      { name: "Review channel", value: x.reviewChannelId ? "<#" + x.reviewChannelId + ">" : "Not set", inline: true },
+      { name: "Staff role", value: x.staffRoleId ? "<@&" + x.staffRoleId + ">" : "Not set", inline: true },
+      { name: "Ping user", value: x.partnerPingUserId ? "<@" + x.partnerPingUserId + ">" : "Not set", inline: true }
+    ).setFooter({ text: "Altarfall • Per-server settings" });
+}
+function settingsRows() {
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("settings:toggle:partnerAutoPanel").setLabel("Toggle partner panel").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:toggle:ticketsEnabled").setLabel("Toggle tickets").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:toggle:ticketPing").setLabel("Toggle ping").setStyle(ButtonStyle.Secondary)
+    ),
+    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("settings:edit").setLabel("Edit channels, role & ping").setEmoji("🛠️").setStyle(ButtonStyle.Primary))
+  ];
 }
 function parseModerationDuration(input) {
   const match = /^(\\d+)(m|h|d)$/i.exec(input.trim());
@@ -248,7 +321,13 @@ function hasModRole(interaction) {
 client.once("clientReady", async () => {
   console.log("Logged in as " + client.user.tag);
   await loadPartnerships();
+  await loadGuildSettings();
   for (const g of Object.values(giveaways)) if (!g.ended) scheduleGiveaway(g);
+  for (const guild of client.guilds.cache.values()) {
+    const config = getSettings(guild.id);
+    if (config.partnerAutoPanel) await ensurePanel(guild, "partner", config.partnerPanelChannelId).catch(e => console.error("Partner panel auto-post failed:", e));
+    if (config.ticketsEnabled && config.ticketPanelChannelId) await ensurePanel(guild, "ticket", config.ticketPanelChannelId).catch(e => console.error("Ticket panel auto-post failed:", e));
+  }
 });
 
 client.on("interactionCreate", async interaction => {
@@ -269,6 +348,80 @@ client.on("interactionCreate", async interaction => {
     await saveGiveaways();
     await interaction.update({ embeds: [giveawayEmbed(g)], components: [giveawayButtons(messageId, false)] });
     return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("settings:")) {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const config = getSettings(interaction.guildId);
+    if (interaction.customId === "settings:edit") {
+      const modal = new ModalBuilder().setCustomId("settings:edit-modal").setTitle("Altarfall Settings");
+      const fields = [
+        ["partner_channel", "Partnership panel channel ID", config.partnerPanelChannelId],
+        ["ticket_channel", "Support ticket panel channel ID", config.ticketPanelChannelId],
+        ["review_channel", "Partnership review channel ID", config.reviewChannelId],
+        ["staff_role", "Staff role ID", config.staffRoleId],
+        ["ping_user", "Ticket ping user ID", config.partnerPingUserId]
+      ];
+      for (const [key, label, value] of fields) modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(TextInputStyle.Short).setRequired(false).setValue(value || "").setMaxLength(25)));
+      await interaction.showModal(modal); return;
+    }
+    const key = interaction.customId.split(":")[2];
+    if (["partnerAutoPanel", "ticketsEnabled", "ticketPing"].includes(key)) {
+      config[key] = !config[key]; await saveGuildSettings();
+      if (key === "partnerAutoPanel" && config.partnerAutoPanel) await ensurePanel(interaction.guild, "partner", config.partnerPanelChannelId);
+      if (key === "ticketsEnabled" && config.ticketsEnabled && config.ticketPanelChannelId) await ensurePanel(interaction.guild, "ticket", config.ticketPanelChannelId);
+      await interaction.update({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows() });
+    }
+    return;
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId === "settings:edit-modal") {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const config = getSettings(interaction.guildId);
+    const fields = { partnerPanelChannelId: "partner_channel", ticketPanelChannelId: "ticket_channel", reviewChannelId: "review_channel", staffRoleId: "staff_role", partnerPingUserId: "ping_user" };
+    for (const [key, field] of Object.entries(fields)) {
+      const value = interaction.fields.getTextInputValue(field).trim();
+      if (value) config[key] = value;
+    }
+    await saveGuildSettings();
+    if (config.partnerAutoPanel) await ensurePanel(interaction.guild, "partner", config.partnerPanelChannelId);
+    if (config.ticketsEnabled && config.ticketPanelChannelId) await ensurePanel(interaction.guild, "ticket", config.ticketPanelChannelId);
+    await interaction.reply({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows(), flags: MessageFlags.Ephemeral }); return;
+  }
+
+  if (interaction.isButton() && interaction.customId === "ticket:open") {
+    const config = getSettings(interaction.guildId);
+    if (!config.ticketsEnabled) { await interaction.reply({ content: "Tickets are disabled.", flags: MessageFlags.Ephemeral }); return; }
+    const existing = Object.values(ticketRecords).find(t => t.guildId === interaction.guildId && t.userId === interaction.user.id && !t.closed);
+    if (existing) { await interaction.reply({ content: "You already have an open ticket: <#" + existing.channelId + ">.", flags: MessageFlags.Ephemeral }); return; }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const safe = interaction.user.username.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30) || "member";
+    const ticket = await interaction.guild.channels.create({
+      name: "ticket-" + safe, type: ChannelType.GuildText,
+      topic: "Support ticket opened by " + interaction.user.tag + " (" + interaction.user.id + ")",
+      permissionOverwrites: [
+        { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
+        { id: interaction.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.AttachFiles, Permissions.EmbedLinks] },
+        { id: config.staffRoleId || MOD_ROLE_ID, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] },
+        { id: client.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageChannels] }
+      ]
+    });
+    const ticketId = interaction.id;
+    ticketRecords[ticketId] = { guildId: interaction.guildId, userId: interaction.user.id, channelId: ticket.id, closed: false };
+    await saveGuildSettings();
+    const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
+    const ping = config.ticketPing && pingId ? " <@" + pingId + ">" : "";
+    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping + " <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">", embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Ticket").setDescription("Hello! Please describe the issue and our staff team will help you shortly.").setFooter({ text: "Altarfall Support" })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
+    await interaction.editReply("Your private support ticket is open: <#" + ticket.id + ">."); return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("ticket:close:")) {
+    const ticketId = interaction.customId.split(":")[2], record = ticketRecords[ticketId];
+    if (!record || record.channelId !== interaction.channelId) { await interaction.reply({ content: "Ticket not found.", flags: MessageFlags.Ephemeral }); return; }
+    if (interaction.user.id !== record.userId && !hasModRole(interaction) && !interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "Only the ticket owner or staff can close this ticket.", flags: MessageFlags.Ephemeral }); return; }
+    record.closed = true; record.closedAt = Date.now(); await saveGuildSettings();
+    await interaction.reply("🔒 Ticket closing in 5 seconds.");
+    setTimeout(() => interaction.channel?.delete("Support ticket closed").catch(() => {}), 5000); return;
   }
 
   if (interaction.isButton() && interaction.customId === "partner:open") {
@@ -315,11 +468,16 @@ client.on("interactionCreate", async interaction => {
     const closeRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("partner:close:" + submissionId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Secondary)
     );
-    await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + MOD_ROLE_ID + ">", embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id], roles: [MOD_ROLE_ID] } });
+    const config = getSettings(interaction.guildId);
+    const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
+    const alreadyPinged = embed.data?.description?.includes("<@" + pingId + ">") || false;
+    const ping = config.ticketPing && pingId && !alreadyPinged ? " <@" + pingId + ">" : "";
+    await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">" + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
     partnershipSubmissions[submissionId] = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", ticketChannelId: ticket.id, guildId: interaction.guildId };
     await savePartnerships();
-    if (PARTNERSHIP_REVIEW_CHANNEL_ID) {
-      const reviewChannel = await client.channels.fetch(PARTNERSHIP_REVIEW_CHANNEL_ID).catch(() => null);
+    const reviewChannelId = config.reviewChannelId || PARTNERSHIP_REVIEW_CHANNEL_ID;
+    if (reviewChannelId) {
+      const reviewChannel = await client.channels.fetch(reviewChannelId).catch(() => null);
       if (reviewChannel?.isTextBased() && reviewChannel.send) {
         const reviewRow = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId("partner:approve:" + submissionId).setLabel("Approve").setStyle(ButtonStyle.Success),
@@ -450,6 +608,17 @@ client.on("interactionCreate", async interaction => {
       }
     }
 
+    if (interaction.commandName === "settings") {
+      if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to open and change bot settings." }); return; }
+      await interaction.reply({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows(), ...ephemeral }); return;
+    }
+    if (interaction.commandName === "ticket" && interaction.options.getSubcommand() === "panel") {
+      if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to post the ticket panel." }); return; }
+      const channel = interaction.options.getChannel("channel", true), config = getSettings(interaction.guildId);
+      config.ticketPanelChannelId = channel.id; await saveGuildSettings(); await ensurePanel(interaction.guild, "ticket", channel.id);
+      await interaction.reply({ ...ephemeral, content: "Ticket panel configured in <#" + channel.id + ">." }); return;
+    }
+
     if (interaction.commandName === "hostedon") {
       if (!isBotOwner(interaction.user.id)) { await interaction.reply({ ...ephemeral, content: "This command is restricted to the bot owner." }); return; }
       await interaction.reply({ ...ephemeral, content: "🖥️ **Altarfall Embeds is hosted on FadeHost.**" });
@@ -495,6 +664,7 @@ client.on("interactionCreate", async interaction => {
     if (interaction.commandName === "partner" && interaction.options.getSubcommand() === "panel") {
       if (!hasPermission(interaction, Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to post the partnership panel." }); return; }
       const channel = interaction.options.getChannel("channel", true);
+      const config = getSettings(interaction.guildId); config.partnerPanelChannelId = channel.id; await saveGuildSettings();
       const panel = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partner with Altarfall")
         .setDescription("Interested in becoming an official Altarfall partner? Open a private ticket using the button below. Our team will review your server and get back to you.")
         .addFields({ name: "What to prepare", value: "• Your server name\n• A permanent Discord invite\n• A short description of your community\n• Any extra contact details" })
@@ -637,7 +807,7 @@ client.on("interactionCreate", async interaction => {
     if (interaction.commandName === "help") {
       const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Altarfall Bot Commands")
         .setDescription(
-          "**Embeds & announcements**\n/embed — Create a custom embed (staff role required)\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
+          "**Settings & tickets**\n/settings — Interactive bot settings panel\n/ticket panel — Post support ticket panel\n\n**Embeds & announcements**\n/embed — Create a custom embed (staff role required)\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
           "**Community**\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n\n" +
           "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nModeration and /embed require the designated staff role. Other management commands may require Manage Server or Manage Messages."
         ).setFooter({ text: "Altarfall • Powered by Altarfall Embeds" });
