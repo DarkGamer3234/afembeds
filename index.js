@@ -477,7 +477,7 @@ client.on("interactionCreate", async interaction => {
   if (interaction.isModalSubmit() && interaction.customId === "settings:log-modal") {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const value = interaction.fields.getTextInputValue("staff_log_channel").trim();
-    if (value && !/^\\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord channel ID, or leave it blank to disable staff logs.", flags: MessageFlags.Ephemeral }); return; }
+    if (value && !/^\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord channel ID, or leave it blank to disable staff logs.", flags: MessageFlags.Ephemeral }); return; }
     getSettings(interaction.guildId).staffLogChannelId = value;
     await saveGuildSettings();
     await interaction.reply({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows(), flags: MessageFlags.Ephemeral });
