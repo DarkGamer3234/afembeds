@@ -376,12 +376,6 @@ client.on("interactionCreate", async interaction => {
     if (interaction.commandName === "mod") {
       if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use moderation commands." }); return; }
       const sub = interaction.options.getSubcommand();
-      const requiredPermission = sub === "ban" || sub === "unban" ? Permissions.BanMembers :
-        sub === "kick" ? Permissions.KickMembers :
-        sub === "purge" ? Permissions.ManageMessages : Permissions.ModerateMembers;
-      if (!hasPermission(interaction, requiredPermission)) {
-        await interaction.reply({ ...ephemeral, content: "You don't have the Discord permission required for this moderation action." }); return;
-      }
       const reason = interaction.options.getString("reason") || "No reason provided.";
       if (sub === "ban" || sub === "kick" || sub === "timeout" || sub === "warn") {
         const user = interaction.options.getUser("user", true);
