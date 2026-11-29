@@ -18,6 +18,7 @@ Required:
 Recommended:
 - `GUILD_ID` — Altarfall server ID; registers commands to this server immediately
 - `OWNER_ID` — your Discord user ID; required for owner-only `/hostedon`
+- Moderation and `/embed` are restricted in code to role ID `1530946917259804682`
 - `PARTNERSHIP_REVIEW_CHANNEL_ID` — private staff channel ID where partnership applications should be sent
 
 AutoMod:
@@ -53,7 +54,8 @@ Set the generated values in FadeHost's environment settings, allocate/expose the
 ## Commands
 
 ### Embeds and announcements
-- `/postembed` — upload JSON and post traditional embeds or Components V2 messages
+- `/postembed` — upload JSON and post traditional embeds or Components V2 messages (requires Manage Messages)
+- `/embed` — create a custom embed on demand with a title, description, colour and destination channel (requires staff role `1530946917259804682`)
 - `/announce` — formatted announcement
 
 ### Partnerships
@@ -68,11 +70,12 @@ Set the generated values in FadeHost's environment settings, allocate/expose the
 
 ### Moderation
 - `/mod ban`, `/mod kick`, `/mod timeout`, `/mod unban`, `/mod purge`, `/mod warn`
-- Each action checks the matching Discord permission. Bot role must be above the member being moderated.
+- Every `/mod` subcommand requires role `1530946917259804682`. Other members are rejected even if they have Discord moderation permissions.
+- The bot still needs the relevant Discord permissions, and its highest role must be above the member being moderated.
 - AutoMod currently handles invite filtering and rapid-message spam; it is intentionally opt-in through environment variables.
 
 ### Fun and information
-- `/fun coinflip`, `/fun roll`, `/fun eightball`
+- `/fun coinflip`, `/fun roll`, `/fun eightball`, `/fun rps`, `/fun choose`, `/fun rate`, `/fun ship`, `/fun joke`
 - `/serverinfo`, `/userinfo`, `/help`
 - `/hostedon` — bot owner only; displays FadeHost as the hosting provider
 
