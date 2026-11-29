@@ -1026,12 +1026,12 @@ client.on("messageCreate", async message => {
   const isStaff = message.member.permissions.has(Permissions.ManageMessages) || message.member.permissions.has(Permissions.ManageGuild);
   if (isStaff) return;
   const content = message.content || "";
-  const normalized = " " + content.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim() + " ";
+  const normalized = " " + content.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   const blockedWords = [...DEFAULT_BAD_WORDS, ...(config.customBadWords || [])];
   const hasBadWord = config.filterBadWords && blockedWords.some(word => normalized.includes(" " + word.toLowerCase().trim() + " "));
-  const invitePattern = /(?:https?:\\/\\/)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)[\\w-]+/i;
-  const linkPattern = /https?:\\/\\/|www\\./i;
-  const mentionCount = (content.match(/<@!?\\d+>|<@&\\d+>|@everyone|@here/gi) || []).length;
+  const invitePattern = /(?:https?:\/\/)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i;
+  const linkPattern = /https?:\/\/|www\./i;
+  const mentionCount = (content.match(/<@!?\d+>|<@&\d+>|@everyone|@here/gi) || []).length;
   let reason = "";
   if (hasBadWord) reason = "inappropriate language";
   else if (config.filterInvites && invitePattern.test(content)) reason = "Discord invite links";
