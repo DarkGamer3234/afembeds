@@ -26,9 +26,8 @@ const DEFAULT_PARTNER_PING_USER_ID = "1568283817834188803";
 const SETTINGS_FILE = path.join(__dirname, "guild-settings.json");
 let guildSettings = {};
 let ticketRecords = {};
-const AUTOMOD_ENABLED = process.env.AUTOMOD_ENABLED === "true";
-const AUTOMOD_BLOCK_INVITES = process.env.AUTOMOD_BLOCK_INVITES === "true";
 const AUTOMOD_SPAM_LIMIT = Math.max(3, Math.min(10, Number(process.env.AUTOMOD_SPAM_LIMIT || 5)));
+const DEFAULT_BAD_WORDS = ["fuck","fucking","fucker","motherfucker","shit","shitty","bullshit","bitch","bitches","bastard","asshole","dickhead","dick","pussy","cunt","wanker","twat","slut","whore"];
 const activeTimers = new Map();
 let giveaways = {};
 let partnershipSubmissions = {};
@@ -198,7 +197,8 @@ function getSettings(guildId) {
   if (!guildSettings[guildId]) guildSettings[guildId] = {
     partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
     staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "",
-    partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true
+    partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true,
+    autoModEnabled: true, filterBadWords: true, filterInvites: true, filterLinks: false, filterMentions: true, filterSpam: true, customBadWords: []
   };
   return guildSettings[guildId];
 }
@@ -249,7 +249,14 @@ function settingsEmbed(guildId) {
       { name: "Review channel", value: x.reviewChannelId ? "<#" + x.reviewChannelId + ">" : "Not set", inline: true },
       { name: "Staff log channel", value: x.staffLogChannelId ? "<#" + x.staffLogChannelId + ">" : "Not set", inline: true },
       { name: "Staff role", value: x.staffRoleId ? "<@&" + x.staffRoleId + ">" : "Not set", inline: true },
-      { name: "Ping user", value: x.partnerPingUserId ? "<@" + x.partnerPingUserId + ">" : "Not set", inline: true }
+      { name: "Ping user", value: x.partnerPingUserId ? "<@" + x.partnerPingUserId + ">" : "Not set", inline: true },
+      { name: "AutoMod", value: x.autoModEnabled ? "🟢 Enabled" : "🔴 Disabled", inline: true },
+      { name: "Bad-word filter", value: x.filterBadWords ? "🟢 On" : "🔴 Off", inline: true },
+      { name: "Invite filter", value: x.filterInvites ? "🟢 On" : "🔴 Off", inline: true },
+      { name: "Link filter", value: x.filterLinks ? "🟢 On" : "🔴 Off", inline: true },
+      { name: "Mention filter", value: x.filterMentions ? "🟢 On" : "🔴 Off", inline: true },
+      { name: "Spam filter", value: x.filterSpam ? "🟢 On" : "🔴 Off", inline: true },
+      { name: "Custom blocked words", value: String((x.customBadWords || []).length), inline: true }
     ).setFooter({ text: "Altarfall • Per-server settings" });
 }
 function settingsRows() {
@@ -262,6 +269,17 @@ function settingsRows() {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("settings:edit").setLabel("Edit channels, role & ping").setEmoji("🛠️").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("settings:log-edit").setLabel("Set staff log channel").setEmoji("📋").setStyle(ButtonStyle.Secondary)
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("settings:automod-toggle:autoModEnabled").setLabel("Toggle AutoMod").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId("settings:automod-toggle:filterBadWords").setLabel("Bad words").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:automod-toggle:filterInvites").setLabel("Invites").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:automod-toggle:filterLinks").setLabel("Links").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:automod-toggle:filterMentions").setLabel("Mentions").setStyle(ButtonStyle.Secondary)
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("settings:automod-toggle:filterSpam").setLabel("Spam").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:badwords-edit").setLabel("Edit custom blocked words").setEmoji("🚫").setStyle(ButtonStyle.Secondary)
     )
   ];
 }
@@ -447,6 +465,19 @@ client.on("interactionCreate", async interaction => {
   if (interaction.isButton() && interaction.customId.startsWith("settings:")) {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const config = getSettings(interaction.guildId);
+    if (interaction.customId === "settings:badwords-edit") {
+      const modal = new ModalBuilder().setCustomId("settings:badwords-modal").setTitle("Custom blocked words");
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("custom_bad_words").setLabel("Extra words, comma-separated (blank clears)").setStyle(TextInputStyle.Paragraph).setRequired(false).setValue((config.customBadWords || []).join(", ").slice(0, 4000)).setMaxLength(4000)));
+      await interaction.showModal(modal); return;
+    }
+    if (interaction.customId.startsWith("settings:automod-toggle:")) {
+      const key = interaction.customId.split(":")[2];
+      if (["autoModEnabled", "filterBadWords", "filterInvites", "filterLinks", "filterMentions", "filterSpam"].includes(key)) {
+        config[key] = !config[key]; await saveGuildSettings();
+        await interaction.update({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows() });
+      }
+      return;
+    }
     if (interaction.customId === "settings:log-edit") {
       const modal = new ModalBuilder().setCustomId("settings:log-modal").setTitle("Staff action log channel");
       modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("staff_log_channel").setLabel("Staff log channel ID (blank disables logs)").setStyle(TextInputStyle.Short).setRequired(false).setValue(config.staffLogChannelId || "").setMaxLength(25)));
@@ -474,6 +505,13 @@ client.on("interactionCreate", async interaction => {
     return;
   }
 
+  if (interaction.isModalSubmit() && interaction.customId === "settings:badwords-modal") {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const raw = interaction.fields.getTextInputValue("custom_bad_words");
+    const words = [...new Set(raw.split(",").map(w => w.trim().toLowerCase()).filter(w => w && w.length <= 50))].slice(0, 100);
+    getSettings(interaction.guildId).customBadWords = words; await saveGuildSettings();
+    await interaction.reply({ content: "Saved " + words.length + " custom blocked words. The built-in list remains active.", flags: MessageFlags.Ephemeral }); return;
+  }
   if (interaction.isModalSubmit() && interaction.customId === "settings:log-modal") {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const value = interaction.fields.getTextInputValue("staff_log_channel").trim();
@@ -982,27 +1020,35 @@ client.on("interactionCreate", async interaction => {
 
 const spamBuckets = new Map();
 client.on("messageCreate", async message => {
-  if (!AUTOMOD_ENABLED || !message.guild || message.author.bot || !message.member) return;
+  if (!message.guild || message.author.bot || !message.member) return;
+  const config = getSettings(message.guild.id);
+  if (!config.autoModEnabled) return;
+  const isStaff = message.member.permissions.has(Permissions.ManageMessages) || message.member.permissions.has(Permissions.ManageGuild);
+  if (isStaff) return;
   const content = message.content || "";
-  const invitePattern = /(?:https?:\/\/)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i;
-  if (AUTOMOD_BLOCK_INVITES && invitePattern.test(content) && !message.member.permissions.has(Permissions.ManageGuild)) {
+  const normalized = " " + content.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim() + " ";
+  const blockedWords = [...DEFAULT_BAD_WORDS, ...(config.customBadWords || [])];
+  const hasBadWord = config.filterBadWords && blockedWords.some(word => normalized.includes(" " + word.toLowerCase().trim() + " "));
+  const invitePattern = /(?:https?:\\/\\/)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)[\\w-]+/i;
+  const linkPattern = /https?:\\/\\/|www\\./i;
+  const mentionCount = (content.match(/<@!?\\d+>|<@&\\d+>|@everyone|@here/gi) || []).length;
+  let reason = "";
+  if (hasBadWord) reason = "inappropriate language";
+  else if (config.filterInvites && invitePattern.test(content)) reason = "Discord invite links";
+  else if (config.filterLinks && linkPattern.test(content)) reason = "links";
+  else if (config.filterMentions && (mentionCount >= 5 || /@everyone|@here/i.test(content))) reason = "excessive mentions";
+  if (reason) {
     await message.delete().catch(() => {});
-    await message.channel.send({ content: "⚠️ " + message.author + ", Discord invites are not allowed here." }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
+    await message.channel.send({ content: "⚠️ " + message.author + ", your message was removed by AutoMod (" + reason + ")." }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
     return;
   }
-  const now = Date.now();
-  const key = message.guild.id + ":" + message.author.id;
-  const bucket = (spamBuckets.get(key) || []).filter(t => now - t < 7000);
-  bucket.push(now);
-  spamBuckets.set(key, bucket);
-  if (bucket.length >= AUTOMOD_SPAM_LIMIT && !message.member.permissions.has(Permissions.ManageMessages)) {
-    const member = message.member;
+  if (!config.filterSpam) return;
+  const now = Date.now(); const key = message.guild.id + ":" + message.author.id;
+  const bucket = (spamBuckets.get(key) || []).filter(t => now - t < 7000); bucket.push(now); spamBuckets.set(key, bucket);
+  if (bucket.length >= AUTOMOD_SPAM_LIMIT) {
     const messages = await message.channel.messages.fetch({ limit: 10 }).catch(() => null);
-    if (messages) {
-      const own = messages.filter(m => m.author.id === message.author.id);
-      if (own.size >= AUTOMOD_SPAM_LIMIT) await message.channel.bulkDelete(own, true).catch(() => {});
-    }
-    await member.timeout(5 * 60 * 1000, "AutoMod: message spam").catch(() => {});
+    if (messages) { const own = messages.filter(m => m.author.id === message.author.id); if (own.size >= AUTOMOD_SPAM_LIMIT) await message.channel.bulkDelete(own, true).catch(() => {}); }
+    await message.member.timeout(5 * 60 * 1000, "AutoMod: message spam").catch(() => {});
     await message.channel.send({ content: "🚨 " + message.author + " was timed out for 5 minutes for spamming.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
     spamBuckets.delete(key);
   }
