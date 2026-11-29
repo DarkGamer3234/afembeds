@@ -93,3 +93,11 @@ npm start
 ```
 
 Giveaways and partnership applications are saved in JSON files in the app directory. Make sure FadeHost keeps the app directory persistent across restarts. Never share your bot token or commit your `.env` file.
+
+
+### Partnership application tickets
+- Run `/partner panel` and choose the channel where applicants should see the panel.
+- Applicants press **Apply for Partnership**, complete the form, and the bot creates a private `partner-...` ticket visible to the applicant, the configured staff role (`1530946917259804682`), and the bot.
+- Staff need the bot to have **Manage Channels**, **View Channels**, **Send Messages**, and **Read Message History**. The bot role must be able to manage channels.
+- The applicant or staff can use **Close ticket**. Closing deletes the ticket after a short delay.
+- Set `PARTNERSHIP_REVIEW_CHANNEL_ID` if you also want a copy with Approve/Decline buttons in a separate staff review channel.
