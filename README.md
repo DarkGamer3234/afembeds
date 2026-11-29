@@ -91,6 +91,12 @@ Give the bot View Channel, Send Messages, Embed Links and Read Message History i
 - The bot still needs the relevant Discord permissions, and its highest role must be above the member being moderated.
 - AutoMod currently handles invite filtering and rapid-message spam; it is intentionally opt-in through environment variables.
 
+### Warnings and staff action logs
+- `/warns` shows your own warning history. Staff can use `/warns user:@member` to view another member's most recent warnings.
+- Warnings created with `/mod warn` are saved in `warnings.json` and remain available after a restart.
+- Open `/settings` and choose **Set staff log channel** to select a channel (paste its channel ID), or leave it blank to disable logging.
+- Successful `/mod warn`, `ban`, `kick`, `timeout`, `unban` and `purge` actions are logged with the moderator, target, reason and relevant details. The bot needs View Channel and Send Messages in the log channel.
+
 ### Fun and information
 - `/fun coinflip`, `/fun roll`, `/fun eightball`, `/fun rps`, `/fun choose`, `/fun rate`, `/fun ship`, `/fun joke`
 - `/serverinfo`, `/userinfo`, `/help`
