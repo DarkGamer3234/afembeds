@@ -17,6 +17,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBit
 const DATA_FILE = path.join(__dirname, "giveaways.json");
 const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
 const OWNER_ID = process.env.OWNER_ID || "";
+const MOD_ROLE_ID = "1530946917259804682";
 const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID || "";
 const AUTOMOD_ENABLED = process.env.AUTOMOD_ENABLED === "true";
 const AUTOMOD_BLOCK_INVITES = process.env.AUTOMOD_BLOCK_INVITES === "true";
@@ -32,6 +33,12 @@ const commands = [
     .setDefaultMemberPermissions(Permissions.ManageMessages)
     .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addAttachmentOption(o => o.setName("json").setDescription("JSON message or embed file").setRequired(true)),
+
+  new SlashCommandBuilder().setName("embed").setDescription("Create and send a custom Altarfall embed.")
+    .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+    .addStringOption(o => o.setName("title").setDescription("Embed title").setMaxLength(256).setRequired(true))
+    .addStringOption(o => o.setName("description").setDescription("Embed description").setMaxLength(4000).setRequired(true))
+    .addStringOption(o => o.setName("color").setDescription("Hex colour, e.g. #ff8c00").setMaxLength(7)),
 
   new SlashCommandBuilder().setName("giveaway").setDescription("Create and manage giveaways.")
     .setDefaultMemberPermissions(Permissions.ManageGuild)
@@ -58,7 +65,6 @@ const commands = [
       .addStringOption(o => o.setName("description").setDescription("Partner description").setMaxLength(1000).setRequired(true))),
 
   new SlashCommandBuilder().setName("mod").setDescription("Moderation tools.")
-    .setDefaultMemberPermissions(Permissions.ModerateMembers)
     .addSubcommand(s => s.setName("ban").setDescription("Ban a member.")
       .addUserOption(o => o.setName("user").setDescription("Member to ban").setRequired(true))
       .addStringOption(o => o.setName("reason").setDescription("Reason").setMaxLength(500)))
@@ -97,7 +103,18 @@ const commands = [
     .addSubcommand(s => s.setName("roll").setDescription("Roll a number.")
       .addIntegerOption(o => o.setName("sides").setDescription("Number of sides (2–1000)").setMinValue(2).setMaxValue(1000)))
     .addSubcommand(s => s.setName("eightball").setDescription("Ask the magic 8-ball a question.")
-      .addStringOption(o => o.setName("question").setDescription("Your question").setMaxLength(300).setRequired(true))),
+      .addStringOption(o => o.setName("question").setDescription("Your question").setMaxLength(300).setRequired(true)))
+    .addSubcommand(s => s.setName("rps").setDescription("Play rock, paper, scissors.")
+      .addStringOption(o => o.setName("choice").setDescription("Your move").setRequired(true).addChoices({ name: "Rock", value: "rock" }, { name: "Paper", value: "paper" }, { name: "Scissors", value: "scissors" })))
+    .addSubcommand(s => s.setName("choose").setDescription("Let the bot choose between two options.")
+      .addStringOption(o => o.setName("first").setDescription("First option").setMaxLength(100).setRequired(true))
+      .addStringOption(o => o.setName("second").setDescription("Second option").setMaxLength(100).setRequired(true)))
+    .addSubcommand(s => s.setName("rate").setDescription("Get a random rating for something.")
+      .addStringOption(o => o.setName("thing").setDescription("What should be rated?").setMaxLength(100).setRequired(true)))
+    .addSubcommand(s => s.setName("ship").setDescription("Get a fun compatibility score.")
+      .addUserOption(o => o.setName("user1").setDescription("First member").setRequired(true))
+      .addUserOption(o => o.setName("user2").setDescription("Second member").setRequired(true)))
+    .addSubcommand(s => s.setName("joke").setDescription("Get a random clean joke.")),
 
   new SlashCommandBuilder().setName("serverinfo").setDescription("Show information about this server."),
   new SlashCommandBuilder().setName("userinfo").setDescription("Show information about a server member.")
@@ -220,6 +237,10 @@ function isAllowedInvite(input) {
 function hasPermission(interaction, permission) {
   return !!interaction.memberPermissions?.has(permission);
 }
+function hasModRole(interaction) {
+  const roles = interaction.member?.roles;
+  return !!(roles?.cache?.has(MOD_ROLE_ID) || (Array.isArray(roles) && roles.includes(MOD_ROLE_ID)));
+}
 
 client.once("clientReady", async () => {
   console.log("Logged in as " + client.user.tag);
@@ -292,6 +313,19 @@ client.on("interactionCreate", async interaction => {
       return;
     }
 
+    if (interaction.commandName === "embed") {
+      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use this command." }); return; }
+      await interaction.deferReply(ephemeral);
+      const channel = interaction.options.getChannel("channel", true);
+      const title = interaction.options.getString("title", true);
+      const description = interaction.options.getString("description", true);
+      const rawColor = interaction.options.getString("color") || "#ff8c00";
+      if (!/^#?[0-9a-fA-F]{6}$/.test(rawColor)) throw new Error("Colour must be a 6-digit hex value, such as #ff8c00.");
+      await channel.send({ embeds: [new EmbedBuilder().setColor(parseInt(rawColor.replace("#", ""), 16)).setTitle(title).setDescription(description).setFooter({ text: "Altarfall" }).setTimestamp()] });
+      await interaction.editReply("Custom embed posted in <#" + channel.id + ">.");
+      return;
+    }
+
     if (interaction.commandName === "giveaway") {
       if (!hasPermission(interaction, Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to manage giveaways." }); return; }
       const sub = interaction.options.getSubcommand();
@@ -340,6 +374,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "mod") {
+      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use moderation commands." }); return; }
       const sub = interaction.options.getSubcommand();
       const requiredPermission = sub === "ban" || sub === "unban" ? Permissions.BanMembers :
         sub === "kick" ? Permissions.KickMembers :
@@ -456,9 +491,26 @@ client.on("interactionCreate", async interaction => {
       else if (sub === "roll") {
         const sides = interaction.options.getInteger("sides") || 6;
         await interaction.reply("🎲 You rolled **" + (Math.floor(Math.random() * sides) + 1) + "** (1–" + sides + ").");
-      } else {
+      } else if (sub === "eightball") {
         const answers = ["It is certain.","Without a doubt.","Most likely.","Yes!","The signs point to yes.","Ask again later.","Cannot predict that right now.","Probably not.","Don't count on it.","No."];
         await interaction.reply("🎱 **" + answers[Math.floor(Math.random() * answers.length)] + "**");
+      } else if (sub === "rps") {
+        const choice = interaction.options.getString("choice", true);
+        const botChoice = ["rock", "paper", "scissors"][Math.floor(Math.random() * 3)];
+        const win = (choice === "rock" && botChoice === "scissors") || (choice === "paper" && botChoice === "rock") || (choice === "scissors" && botChoice === "paper");
+        await interaction.reply("✊ You chose **" + choice + "**. I chose **" + botChoice + "**. " + (choice === botChoice ? "It's a draw!" : win ? "You win!" : "I win!"));
+      } else if (sub === "choose") {
+        const a = interaction.options.getString("first", true), b = interaction.options.getString("second", true);
+        await interaction.reply("🤔 I choose: **" + (Math.random() < 0.5 ? a : b) + "**");
+      } else if (sub === "rate") {
+        const thing = interaction.options.getString("thing", true);
+        await interaction.reply("⭐ I rate **" + thing + "**: **" + Math.floor(Math.random() * 101) + "/100** (completely random!)");
+      } else if (sub === "ship") {
+        const a = interaction.options.getUser("user1", true), b = interaction.options.getUser("user2", true);
+        await interaction.reply("💞 **" + a.username + " + " + b.username + "** compatibility: **" + Math.floor(Math.random() * 101) + "%**!");
+      } else if (sub === "joke") {
+        const jokes = ["Why did the creeper cross the road? To get to the other ssssside.", "Why was the computer cold? It left its Windows open.", "What do you call a Minecraft player who loves gardening? A grow-er!"];
+        await interaction.reply("😂 " + jokes[Math.floor(Math.random() * jokes.length)]);
       }
       return;
     }
@@ -497,7 +549,7 @@ client.on("interactionCreate", async interaction => {
         .setDescription(
           "**Embeds & announcements**\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
           "**Community**\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n\n" +
-          "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball\n/serverinfo • /userinfo\n\nManagement commands require Manage Server or Manage Messages."
+          "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nManagement commands require Manage Server or Manage Messages."
         ).setFooter({ text: "Altarfall • Powered by Altarfall Embeds" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
