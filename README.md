@@ -101,3 +101,15 @@ Giveaways and partnership applications are saved in JSON files in the app direct
 - Staff need the bot to have **Manage Channels**, **View Channels**, **Send Messages**, and **Read Message History**. The bot role must be able to manage channels.
 - The applicant or staff can use **Close ticket**. Closing deletes the ticket after a short delay.
 - Set `PARTNERSHIP_REVIEW_CHANNEL_ID` if you also want a copy with Approve/Decline buttons in a separate staff review channel.
+
+
+## Interactive settings and ticket system
+
+- `/settings` — opens an interactive settings embed (Manage Server required). Toggle automatic partnership panels, support tickets and ticket pings; edit the partnership panel channel, support panel channel, review channel, staff role and ping user IDs.
+- The partnership application panel automatically posts in channel `1568297687453925416` when the bot starts. It checks recent messages first to avoid duplicate panels.
+- Partnership tickets mention user `1568283817834188803` by default when ticket pings are enabled, as well as the applicant and staff role. The ping user and staff role can be changed in `/settings`.
+- `/ticket panel` — choose a channel for the public support panel. Members can open one private support ticket at a time; the ticket includes a close button.
+- The ticket panel is automatically restored on bot startup when its channel is configured.
+- Settings and open-ticket records are saved in `guild-settings.json`. Keep FadeHost's app directory persistent across restarts.
+
+The bot needs Manage Channels, View Channels, Send Messages, Embed Links and Read Message History. The configured staff role must exist in the server. The person running `/settings` or `/ticket panel` needs Manage Server.
