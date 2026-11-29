@@ -107,6 +107,53 @@ function startDashboard(client, validatePayload) {
       res.json({ ok: true });
     } catch (e) { res.status(400).json({ error: e.message || "Could not send message." }); }
   });
+
+  async function authorizeDashboardStaff(guildId, userId) {
+    const guild = await client.guilds.fetch(guildId);
+    const member = await guild.members.fetch(userId);
+    const cfg = client.dashboardGetSettings(guildId);
+    if (!member.roles.cache.has(cfg.staffRoleId || "1530946917259804682")) throw new Error("Your Discord account must have the configured staff role to use this action.");
+    return guild;
+  }
+  app.get("/api/settings/:guildId", async(req,res)=>{try{const cfg=client.dashboardGetSettings(req.params.guildId);res.json(cfg);}catch(e){res.status(400).json({error:e.message});}});
+  app.post("/api/dm",async(req,res)=>{
+    try{
+      const {guildId,type,targetId,message}=req.body||{};
+      const guild=await authorizeDashboardStaff(guildId,req.session.discordUserId||"");
+      if(!["user","role","everyone"].includes(type)||typeof message!=="string"||!message.trim()||message.length>1800)throw new Error("Invalid DM request.");
+      const members=await guild.members.fetch();
+      const users=type==="user"?[await client.users.fetch(targetId)]:[...members.values()].filter(m=>!m.user.bot&&(type==="everyone"||m.roles.cache.has(targetId))).map(m=>m.user);
+      let sent=0,failed=0,skipped=0;
+      for(const user of users){if(user.bot){skipped++;continue;}try{await user.send({content:message,allowedMentions:{parse:[]}});sent++;}catch{failed++;}await new Promise(r=>setTimeout(r,1200));}
+      res.json({ok:true,sent,failed,skipped});
+    }catch(e){res.status(400).json({error:e.message||"DM delivery failed."});}
+  });
+  app.post("/api/post-content",async(req,res)=>{
+    try{const {guildId,channelId,type,title,message}=req.body||{};await authorizeDashboardStaff(guildId,req.session.discordUserId||"");const guild=await client.guilds.fetch(guildId),channel=await guild.channels.fetch(channelId);if(!channel?.isTextBased()||!channel.send)throw new Error("Invalid channel.");
+      if(type==="announcement")await channel.send({embeds:[{color:0xff8c00,title:"📢 "+String(title||"Announcement").slice(0,256),description:String(message||"").slice(0,4000),footer:{text:"Altarfall • Official Announcement"},timestamp:new Date().toISOString()}]});
+      else if(type==="poll"){const choices=String(message||"").split(",").map(x=>x.trim()).filter(Boolean);if(choices.length<2||choices.length>10)throw new Error("Poll needs 2–10 comma-separated choices.");const emojis=["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"];const m=await channel.send({embeds:[{color:0xff8c00,title:"📊 "+String(title||"Poll").slice(0,256),description:choices.map((c,i)=>emojis[i]+" "+c).join("\n"),footer:{text:"Altarfall Poll • Vote using reactions"}}]});for(let i=0;i<choices.length;i++)await m.react(emojis[i]);}
+      else throw new Error("Unknown post type.");res.json({ok:true,message:"Published successfully."});
+    }catch(e){res.status(400).json({error:e.message||"Could not publish."});}
+  });
+  app.post("/api/moderate",async(req,res)=>{
+    try{const {guildId,userId,action,duration,reason}=req.body||{};const guild=await authorizeDashboardStaff(guildId,req.session.discordUserId||"");const member=await guild.members.fetch(userId);const why=String(reason||"Dashboard moderation").slice(0,450);if(member.id===guild.ownerId)throw new Error("Cannot moderate the server owner.");
+      if(action==="warn"){await member.send("You have received a warning in **"+guild.name+"**. Reason: "+why);}
+      else if(action==="kick"){if(!member.kickable)throw new Error("Bot cannot kick this member.");await member.kick(why);}
+      else if(action==="ban"){if(!member.bannable)throw new Error("Bot cannot ban this member.");await member.ban({reason:why});}
+      else if(action==="timeout"){const m=/^(\d+)(m|h|d)$/i.exec(String(duration||""));if(!m)throw new Error("Use 10m, 2h or 1d.");const ms=Number(m[1])*({m:60000,h:3600000,d:86400000}[m[2].toLowerCase()]);if(ms<60000||ms>28*86400000)throw new Error("Timeout must be 1 minute to 28 days.");await member.timeout(ms,why);}else throw new Error("Unknown moderation action.");
+      res.json({ok:true,message:action+" completed for "+member.user.tag+"."});
+    }catch(e){res.status(400).json({error:e.message||"Moderation failed."});}
+  });
+  app.post("/api/giveaway",async(req,res)=>{
+    try{const {guildId,channelId,prize,duration,winners}=req.body||{};await authorizeDashboardStaff(guildId,req.session.discordUserId||"");if(!prize||!Number.isInteger(winners)||winners<1||winners>20)throw new Error("Enter a prize and 1–20 winners.");const m=/^(\d+)(s|m|h|d)$/i.exec(String(duration||""));if(!m)throw new Error("Use 10m, 2h or 1d.");const ms=Number(m[1])*({s:1000,m:60000,h:3600000,d:86400000}[m[2].toLowerCase()]);if(ms<10000||ms>30*86400000)throw new Error("Duration must be 10 seconds to 30 days.");const guild=await client.guilds.fetch(guildId),channel=await guild.channels.fetch(channelId);if(!channel?.isTextBased())throw new Error("Invalid channel.");
+      const g=client.dashboardCreateGiveaway({prize:String(prize).slice(0,200),winnerCount:winners,endsAt:Date.now()+ms,channelId});const msg=await channel.send({embeds:[{color:0xff8c00,title:"🎉 "+g.prize,description:"**Press the button below to enter!**\n\n🏆 **Winners:** "+g.winnerCount+"\n👥 **Entries:** 0\n⏰ **Ends:** <t:"+Math.floor(g.endsAt/1000)+":R>",footer:{text:"Altarfall Giveaways"}}],components:[]});delete client.dashboardGiveaways()[g.messageId];g.messageId=msg.id;client.dashboardGiveaways()[msg.id]=g;await msg.edit({embeds:[client.dashboardGiveawayEmbed(g)],components:[client.dashboardGiveawayButtons(msg.id,false)]});await client.dashboardSaveGiveaways();client.dashboardScheduleGiveaway(g);res.json({ok:true,message:"Giveaway created. Message ID: "+msg.id});
+    }catch(e){res.status(400).json({error:e.message||"Could not create giveaway."});}
+  });
+  app.post("/api/settings",async(req,res)=>{try{const {guildId,...values}=req.body||{};await authorizeDashboardStaff(guildId,req.session.discordUserId||"");const cfg=client.dashboardGetSettings(guildId);for(const k of ["partnerPanelChannelId","ticketPanelChannelId","reviewChannelId","staffRoleId","partnerPingUserId"])if(typeof values[k]==="string")cfg[k]=values[k].trim();await client.dashboardSaveSettings();res.json({ok:true});}catch(e){res.status(400).json({error:e.message||"Could not save settings."});}});
+  app.post("/api/panel",async(req,res)=>{try{const {guildId,type}=req.body||{};const guild=await authorizeDashboardStaff(guildId,req.session.discordUserId||"");if(!["partner","ticket"].includes(type))throw new Error("Invalid panel.");const cfg=client.dashboardGetSettings(guildId),id=type==="partner"?cfg.partnerPanelChannelId:cfg.ticketPanelChannelId;if(!id)throw new Error("Set the panel channel ID first.");await client.dashboardEnsurePanel(guild,type,id);res.json({ok:true,message:"Panel posted or already present."});}catch(e){res.status(400).json({error:e.message||"Could not post panel."});}});
+  app.get("/api/tickets",async(req,res)=>{try{await authorizeDashboardStaff(req.query.guildId,req.session.discordUserId||"");const tickets=[];for(const t of Object.values(client.dashboardTickets()))if(t.guildId===req.query.guildId&&!t.closed){const ch=await client.channels.fetch(t.channelId).catch(()=>null);if(ch)tickets.push({channelId:t.channelId,channelName:ch.name,userId:t.userId});}res.json({tickets});}catch(e){res.status(400).json({error:e.message||"Could not load tickets."});}});
+  app.post("/api/tickets/close",async(req,res)=>{try{const {guildId,channelId}=req.body||{};await authorizeDashboardStaff(guildId,req.session.discordUserId||"");const t=Object.values(client.dashboardTickets()).find(x=>x.guildId===guildId&&x.channelId===channelId&&!x.closed);if(!t)throw new Error("Open ticket not found.");t.closed=true;await client.dashboardSaveSettings();const ch=await client.channels.fetch(channelId);await ch.delete("Closed from owner dashboard");res.json({ok:true});}catch(e){res.status(400).json({error:e.message||"Could not close ticket."});}});
+  app.get("/api/partnerships",async(req,res)=>{try{await authorizeDashboardStaff(req.query.guildId,req.session.discordUserId||"");const items=Object.values(client.dashboardPartnerships()).filter(p=>!p.guildId||p.guildId===req.query.guildId).map(p=>({serverName:p.serverName||"Unnamed",status:p.status||"pending",invite:p.invite||""}));res.json({items});}catch(e){res.status(400).json({error:e.message||"Could not load applications."});}});
   const port = Number(DASHBOARD_PORT || process.env.PORT || 3000);
   app.listen(port, "0.0.0.0", () => console.log("Owner dashboard listening on port " + port + "."));
 }
