@@ -43,7 +43,7 @@ function startDashboard(client, validatePayload) {
     secret: SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
-    cookie: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: 8 * 60 * 60 * 1000 }
+    cookie: { httpOnly: true, secure: "auto", sameSite: "strict", maxAge: 8 * 60 * 60 * 1000 }
   }));
   const attempts = new Map();
   app.get("/", (_req, res) => res.type("html").send(PAGE));
@@ -52,8 +52,7 @@ function startDashboard(client, validatePayload) {
     const now = Date.now();
     const recent = (attempts.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
     if (recent.length >= 8) return res.status(429).json({ error: "Too many login attempts. Try again in 10 minutes." });
-    const usernameOk = typeof req.body.username === "string" &&
-      crypto.timingSafeEqual(Buffer.from(req.body.username.padEnd(256).slice(0,256)), Buffer.from(DASHBOARD_USERNAME.padEnd(256).slice(0,256)));
+    const usernameOk = typeof req.body.username === "string" && req.body.username === DASHBOARD_USERNAME;
     const passwordOk = typeof req.body.password === "string" && await bcrypt.compare(req.body.password, DASHBOARD_PASSWORD_HASH).catch(() => false);
     if (!usernameOk || !passwordOk) {
       recent.push(now); attempts.set(ip, recent);
