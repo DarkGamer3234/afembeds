@@ -60,7 +60,7 @@ const commands = [
     .addSubcommand(s => s.setName("coinflip").setDescription("Flip a coin."))
     .addSubcommand(s => s.setName("roll").setDescription("Roll a number.")
       .addIntegerOption(o => o.setName("sides").setDescription("Number of sides (2–1000)").setMinValue(2).setMaxValue(1000)))
-    .addSubcommand(s => s.setName("8ball").setDescription("Ask the magic 8-ball a question.")
+    .addSubcommand(s => s.setName("eightball").setDescription("Ask the magic 8-ball a question.")
       .addStringOption(o => o.setName("question").setDescription("Your question").setMaxLength(300).setRequired(true))),
 
   new SlashCommandBuilder().setName("serverinfo").setDescription("Show information about this server."),
@@ -241,7 +241,8 @@ client.on("interactionCreate", async interaction => {
       }
       if (sub === "reroll") {
         if (!g.ended) throw new Error("End the giveaway before rerolling it.");
-        const previous = new Set(g.winners || []);
+        g.previousWinners = [...new Set([...(g.previousWinners || []), ...(g.winners || [])])];
+        const previous = new Set(g.previousWinners);
         const pool = g.entries.filter(id => !previous.has(id));
         if (!pool.length) throw new Error("There are no other entrants to reroll.");
         const winner = pool[Math.floor(Math.random() * pool.length)];
@@ -341,7 +342,7 @@ client.on("interactionCreate", async interaction => {
         .setDescription(
           "**Embeds & announcements**\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
           "**Community**\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n\n" +
-          "**Fun & info**\n/fun coinflip • /fun roll • /fun 8ball\n/serverinfo • /userinfo\n\nManagement commands require Manage Server or Manage Messages."
+          "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball\n/serverinfo • /userinfo\n\nManagement commands require Manage Server or Manage Messages."
         ).setFooter({ text: "Altarfall • Powered by Altarfall Embeds" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
