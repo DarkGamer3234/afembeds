@@ -5,7 +5,8 @@ const path = require("node:path");
 const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder,
   PermissionFlagsBits: Permissions, MessageFlags, EmbedBuilder,
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType,
+  ModalBuilder, TextInputBuilder, TextInputStyle
 } = require("discord.js");
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
@@ -53,6 +54,8 @@ const commands = [
       .addStringOption(o => o.setName("message_id").setDescription("Giveaway message ID").setRequired(true))),
 
   new SlashCommandBuilder().setName("partner").setDescription("Partnership applications and announcements.")
+    .addSubcommand(s => s.setName("panel").setDescription("Staff: post the partnership application panel.")
+      .addChannelOption(o => o.setName("channel").setDescription("Where to post the application panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)))
     .addSubcommand(s => s.setName("submit").setDescription("Submit your server for an Altarfall partnership.")
       .addStringOption(o => o.setName("server_name").setDescription("Your server name").setMaxLength(100).setRequired(true))
       .addStringOption(o => o.setName("invite").setDescription("Permanent Discord invite").setMaxLength(200).setRequired(true))
@@ -268,6 +271,86 @@ client.on("interactionCreate", async interaction => {
     return;
   }
 
+  if (interaction.isButton() && interaction.customId === "partner:open") {
+    const modal = new ModalBuilder().setCustomId("partner:application").setTitle("Altarfall Partnership Application");
+    const server = new TextInputBuilder().setCustomId("server_name").setLabel("Server name").setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(true);
+    const invite = new TextInputBuilder().setCustomId("invite").setLabel("Permanent Discord invite").setStyle(TextInputStyle.Short).setMaxLength(200).setRequired(true);
+    const description = new TextInputBuilder().setCustomId("description").setLabel("Tell us about your server").setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true);
+    const contact = new TextInputBuilder().setCustomId("contact").setLabel("Contact / extra details (optional)").setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(false);
+    modal.addComponents(new ActionRowBuilder().addComponents(server),new ActionRowBuilder().addComponents(invite),new ActionRowBuilder().addComponents(description),new ActionRowBuilder().addComponents(contact));
+    await interaction.showModal(modal);
+    return;
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId === "partner:application") {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const serverName = interaction.fields.getTextInputValue("server_name").trim();
+    const invite = interaction.fields.getTextInputValue("invite").trim();
+    const description = interaction.fields.getTextInputValue("description").trim();
+    const contact = interaction.fields.getTextInputValue("contact")?.trim() || "Not provided";
+    if (!isAllowedInvite(invite)) throw new Error("Please provide a valid HTTPS Discord invite (discord.gg or discord.com/invite).");
+    if (!interaction.guild) throw new Error("Submit partnership applications inside the Altarfall server.");
+    const safeName = serverName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 35) || "application";
+    const ticket = await interaction.guild.channels.create({
+      name: "partner-" + safeName,
+      type: ChannelType.GuildText,
+      topic: "Partnership application from " + interaction.user.tag + " (" + interaction.user.id + ")",
+      permissionOverwrites: [
+        { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
+        { id: interaction.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.AttachFiles, Permissions.EmbedLinks] },
+        { id: MOD_ROLE_ID, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] },
+        { id: client.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageChannels, Permissions.ManageMessages] }
+      ]
+    });
+    const submissionId = interaction.id;
+    const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partnership Application")
+      .addFields(
+        { name: "Server", value: serverName },
+        { name: "Invite", value: invite },
+        { name: "Description", value: description },
+        { name: "Contact / extra details", value: contact },
+        { name: "Applicant", value: interaction.user.tag + " (" + interaction.user.id + ")" },
+        { name: "Status", value: "Pending staff review" }
+      ).setTimestamp();
+    const closeRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("partner:close:" + submissionId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Secondary)
+    );
+    await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + MOD_ROLE_ID + ">", embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id], roles: [MOD_ROLE_ID] } });
+    partnershipSubmissions[submissionId] = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", ticketChannelId: ticket.id, guildId: interaction.guildId };
+    await savePartnerships();
+    if (PARTNERSHIP_REVIEW_CHANNEL_ID) {
+      const reviewChannel = await client.channels.fetch(PARTNERSHIP_REVIEW_CHANNEL_ID).catch(() => null);
+      if (reviewChannel?.isTextBased() && reviewChannel.send) {
+        const reviewRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId("partner:approve:" + submissionId).setLabel("Approve").setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId("partner:decline:" + submissionId).setLabel("Decline").setStyle(ButtonStyle.Danger)
+        );
+        const reviewMessage = await reviewChannel.send({ embeds: [embed], components: [reviewRow] });
+        partnershipSubmissions[submissionId].reviewChannelId = reviewChannel.id;
+        partnershipSubmissions[submissionId].reviewMessageId = reviewMessage.id;
+        await savePartnerships();
+      }
+    }
+    await interaction.editReply("✅ Your private partnership ticket has been opened: <#" + ticket.id + ">. Our staff will be with you soon.");
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("partner:close:")) {
+    const submissionId = interaction.customId.split(":")[2];
+    const submission = partnershipSubmissions[submissionId];
+    if (!submission || submission.ticketChannelId !== interaction.channelId) {
+      await interaction.reply({ content: "This ticket could not be found.", flags: MessageFlags.Ephemeral }); return;
+    }
+    const isApplicant = interaction.user.id === submission.userId;
+    const isStaff = hasModRole(interaction) || interaction.memberPermissions?.has(Permissions.ManageGuild);
+    if (!isApplicant && !isStaff) {
+      await interaction.reply({ content: "Only the applicant or staff can close this ticket.", flags: MessageFlags.Ephemeral }); return;
+    }
+    await interaction.reply({ content: "🔒 This partnership ticket will be deleted in 5 seconds." });
+    setTimeout(() => interaction.channel?.delete("Partnership ticket closed by " + interaction.user.tag).catch(() => {}), 5000);
+    return;
+  }
+
   if (interaction.isButton() && interaction.customId.startsWith("partner:")) {
     const [, action, submissionId] = interaction.customId.split(":");
     const submission = partnershipSubmissions[submissionId];
@@ -407,6 +490,19 @@ client.on("interactionCreate", async interaction => {
         const deleted = await interaction.channel.bulkDelete(amount, true);
         await interaction.reply({ ...ephemeral, content: "🧹 Deleted " + deleted.size + " recent messages. Messages older than 14 days cannot be bulk-deleted." }); return;
       }
+    }
+
+    if (interaction.commandName === "partner" && interaction.options.getSubcommand() === "panel") {
+      if (!hasPermission(interaction, Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to post the partnership panel." }); return; }
+      const channel = interaction.options.getChannel("channel", true);
+      const panel = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partner with Altarfall")
+        .setDescription("Interested in becoming an official Altarfall partner? Open a private ticket using the button below. Our team will review your server and get back to you.")
+        .addFields({ name: "What to prepare", value: "• Your server name\n• A permanent Discord invite\n• A short description of your community\n• Any extra contact details" })
+        .setFooter({ text: "Altarfall Partnerships • Applications are reviewed by staff" });
+      const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("partner:open").setLabel("Apply for Partnership").setEmoji("🤝").setStyle(ButtonStyle.Primary));
+      await channel.send({ embeds: [panel], components: [row] });
+      await interaction.reply({ ...ephemeral, content: "Partnership application panel posted in <#" + channel.id + ">." });
+      return;
     }
 
     if (interaction.commandName === "partner" && interaction.options.getSubcommand() === "submit") {
