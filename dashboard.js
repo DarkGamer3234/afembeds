@@ -182,10 +182,10 @@ function startDashboard(client, validatePayload) {
   });
   app.post("/api/moderate",async(req,res)=>{
     try{const {guildId,userId,action,duration,reason}=req.body||{};const guild=await authorizeDashboardStaff(guildId,req.session.discordUserId||"");const member=await guild.members.fetch(userId);const why=String(reason||"Dashboard moderation").slice(0,450);if(member.id===guild.ownerId)throw new Error("Cannot moderate the server owner.");
-      if(action==="warn"){await member.send("You have received a warning in **"+guild.name+"**. Reason: "+why);}
-      else if(action==="kick"){if(!member.kickable)throw new Error("Bot cannot kick this member.");await member.kick(why);}
-      else if(action==="ban"){if(!member.bannable)throw new Error("Bot cannot ban this member.");await member.ban({reason:why});}
-      else if(action==="timeout"){const m=/^(\d+)(m|h|d)$/i.exec(String(duration||""));if(!m)throw new Error("Use 10m, 2h or 1d.");const ms=Number(m[1])*({m:60000,h:3600000,d:86400000}[m[2].toLowerCase()]);if(ms<60000||ms>28*86400000)throw new Error("Timeout must be 1 minute to 28 days.");await member.timeout(ms,why);}else throw new Error("Unknown moderation action.");
+      if(action==="warn"){const count=await client.dashboardAddWarning(guild.id,member.id,req.session.discordUserId||"dashboard",why);await member.send("You have received a warning in **"+guild.name+"**. Reason: "+why).catch(()=>{});await client.dashboardLogStaffAction(guild,{tag:"Website dashboard",id:req.session.discordUserId||"dashboard"},"Warn",member.user.tag+" ("+member.id+")",why,"Warning count: "+count);}
+      else if(action==="kick"){if(!member.kickable)throw new Error("Bot cannot kick this member.");await member.kick(why);await client.dashboardLogStaffAction(guild,{tag:"Website dashboard",id:req.session.discordUserId||"dashboard"},"Kick",member.user.tag+" ("+member.id+")",why);}
+      else if(action==="ban"){if(!member.bannable)throw new Error("Bot cannot ban this member.");await member.ban({reason:why});await client.dashboardLogStaffAction(guild,{tag:"Website dashboard",id:req.session.discordUserId||"dashboard"},"Ban",member.user.tag+" ("+member.id+")",why);}
+      else if(action==="timeout"){const m=/^(\d+)(m|h|d)$/i.exec(String(duration||""));if(!m)throw new Error("Use 10m, 2h or 1d.");const ms=Number(m[1])*({m:60000,h:3600000,d:86400000}[m[2].toLowerCase()]);if(ms<60000||ms>28*86400000)throw new Error("Timeout must be 1 minute to 28 days.");await member.timeout(ms,why);await client.dashboardLogStaffAction(guild,{tag:"Website dashboard",id:req.session.discordUserId||"dashboard"},"Timeout",member.user.tag+" ("+member.id+")",why,"Duration: "+duration);}else throw new Error("Unknown moderation action.");
       res.json({ok:true,message:action+" completed for "+member.user.tag+"."});
     }catch(e){res.status(400).json({error:e.message||"Moderation failed."});}
   });
