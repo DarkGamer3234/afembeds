@@ -541,9 +541,9 @@ client.on("interactionCreate", async interaction => {
     if (interaction.commandName === "help") {
       const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Altarfall Bot Commands")
         .setDescription(
-          "**Embeds & announcements**\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
+          "**Embeds & announcements**\n/embed — Create a custom embed (staff role required)\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
           "**Community**\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n\n" +
-          "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nManagement commands require Manage Server or Manage Messages."
+          "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nModeration and /embed require the designated staff role. Other management commands may require Manage Server or Manage Messages."
         ).setFooter({ text: "Altarfall • Powered by Altarfall Embeds" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
