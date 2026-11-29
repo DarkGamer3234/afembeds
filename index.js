@@ -9,6 +9,7 @@ const {
 } = require("discord.js");
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
+const { startDashboard } = require("./dashboard");
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
@@ -543,6 +544,7 @@ client.on("error", error => console.error("Discord client error:", error));
     await loadGiveaways();
     await registerCommands();
     await client.login(DISCORD_TOKEN);
+    startDashboard(client, validatePayload);
   } catch (error) {
     console.error("Bot startup failed:", error);
     process.exit(1);
