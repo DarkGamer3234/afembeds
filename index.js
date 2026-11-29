@@ -44,14 +44,6 @@ const commands = [
     .addSubcommand(s => s.setName("reroll").setDescription("Pick a new winner from an ended giveaway.")
       .addStringOption(o => o.setName("message_id").setDescription("Giveaway message ID").setRequired(true))),
 
-  new SlashCommandBuilder().setName("partner").setDescription("Post an Altarfall partnership announcement.")
-    .setDefaultMemberPermissions(Permissions.ManageGuild)
-    .addSubcommand(s => s.setName("announce").setDescription("Announce a new partner server.")
-      .addChannelOption(o => o.setName("channel").setDescription("Where to post the partnership").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
-      .addStringOption(o => o.setName("server_name").setDescription("Partner server name").setMaxLength(100).setRequired(true))
-      .addStringOption(o => o.setName("invite").setDescription("Discord invite link").setMaxLength(200).setRequired(true))
-      .addStringOption(o => o.setName("description").setDescription("Short description of the partner server").setMaxLength(1000).setRequired(true))),
-
   new SlashCommandBuilder().setName("partner").setDescription("Partnership applications and announcements.")
     .addSubcommand(s => s.setName("submit").setDescription("Submit your server for an Altarfall partnership.")
       .addStringOption(o => o.setName("server_name").setDescription("Your server name").setMaxLength(100).setRequired(true))
@@ -348,6 +340,12 @@ client.on("interactionCreate", async interaction => {
 
     if (interaction.commandName === "mod") {
       const sub = interaction.options.getSubcommand();
+      const requiredPermission = sub === "ban" || sub === "unban" ? Permissions.BanMembers :
+        sub === "kick" ? Permissions.KickMembers :
+        sub === "purge" ? Permissions.ManageMessages : Permissions.ModerateMembers;
+      if (!hasPermission(interaction, requiredPermission)) {
+        await interaction.reply({ ...ephemeral, content: "You don't have the Discord permission required for this moderation action." }); return;
+      }
       const reason = interaction.options.getString("reason") || "No reason provided.";
       if (sub === "ban" || sub === "kick" || sub === "timeout" || sub === "warn") {
         const user = interaction.options.getUser("user", true);
@@ -514,7 +512,7 @@ const spamBuckets = new Map();
 client.on("messageCreate", async message => {
   if (!AUTOMOD_ENABLED || !message.guild || message.author.bot || !message.member) return;
   const content = message.content || "";
-  const invitePattern = /(?:https?:\\/\\/)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)[\\w-]+/i;
+  const invitePattern = /(?:https?:\/\/)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i;
   if (AUTOMOD_BLOCK_INVITES && invitePattern.test(content) && !message.member.permissions.has(Permissions.ManageGuild)) {
     await message.delete().catch(() => {});
     await message.channel.send({ content: "⚠️ " + message.author + ", Discord invites are not allowed here." }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
