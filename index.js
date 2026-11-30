@@ -390,6 +390,8 @@ function parseDuration(input) {
 function giveawayEmbed(g) {
   return new EmbedBuilder().setColor(0xff8c00).setTitle("🎉 " + g.prize)
     .setDescription((g.ended ? "**Giveaway ended**" : "**Press the button below to enter!**") +
+      (g.requiredRoleId ? "\\n🔒 **Required role:** <@&" + g.requiredRoleId + ">" : "") +
+      (g.bonusRoleId ? "\\n✨ **Bonus role:** <@&" + g.bonusRoleId + "> gets " + g.bonusEntries + " extra entries" : "") +
       "\n\n🏆 **Winners:** " + g.winnerCount + "\n👥 **Entries:** " + new Set(g.entries || []).size +
       "\n⏰ **" + (g.ended ? "Ended" : "Ends") + ":** <t:" + Math.floor((g.ended ? g.endedAt : g.endsAt) / 1000) + ":R>" +
       (g.winners && g.winners.length ? "\n\n🎊 **Winner(s):** " + g.winners.map(id => "<@" + id + ">").join(", ") : ""))
