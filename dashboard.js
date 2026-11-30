@@ -3,7 +3,7 @@ const session = require("express-session");
 const bcrypt = require("bcryptjs");
 const crypto = require("node:crypto");
 
-const PAGE = String.raw\`<!doctype html>
+const PAGE = String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -72,7 +72,7 @@ async function sendChat(){try{const content=$('chatInput').value.trim();if(!cont
 async function chatLogout(){await api('/api/chat/logout',{method:'POST',body:'{}'}).catch(()=>{});if(chatPoll)clearInterval(chatPoll);$('communityChat').classList.add('hidden');$('login').classList.remove('hidden')}
 if(new URLSearchParams(location.search).get('chat')==='1')initChat();
 (async()=>{try{await showApp()}catch(e){if(e.message!=='Authentication required')$('loginNotice').textContent=e.message}})();
-</script></body></html>\`;
+</script></body></html>`;
 
 function startDashboard(client, validatePayload) {
   const { DASHBOARD_USERNAME, DASHBOARD_PASSWORD_HASH, SESSION_SECRET, DASHBOARD_PORT } = process.env;
