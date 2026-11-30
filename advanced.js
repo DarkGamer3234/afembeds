@@ -1,0 +1,266 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const {
+  SlashCommandBuilder, PermissionsBitField, ChannelType, EmbedBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, MessageFlags
+} = require("discord.js");
+
+const FILE = path.join(__dirname, "advanced-data.json");
+let store = { guilds: {}, modmail: {} };
+const raidJoins = new Map();
+const ownedVoice = new Map();
+const statsTimers = new Map();
+
+async function load() {
+  try { store = JSON.parse(await fs.readFile(FILE, "utf8")); }
+  catch (e) { if (e.code !== "ENOENT") console.error("Advanced feature data:", e); }
+  store.guilds ||= {}; store.modmail ||= {};
+}
+async function save() {
+  const tmp = FILE + ".tmp";
+  await fs.writeFile(tmp, JSON.stringify(store, null, 2));
+  await fs.rename(tmp, FILE);
+}
+function conf(id) {
+  return store.guilds[id] ||= {
+    antiRaid: null, customCommands: {}, responders: [],
+    tempVoice: null, statsCategoryId: "", modmailCategoryId: "", modmailStaffRoleId: ""
+  };
+}
+function manager(i) {
+  return i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild) ||
+    i.memberPermissions?.has(PermissionsBitField.Flags.Administrator);
+}
+function channelOption(o, name, description, types) {
+  return o.setName(name).setDescription(description).addChannelTypes(...types);
+}
+const commands = [
+  new SlashCommandBuilder().setName("antiraid").setDescription("Configure join-spike protection.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("setup").setDescription("Lock a channel temporarily if too many members join.")
+      .addChannelOption(o => channelOption(o,"lock_channel","Channel to temporarily lock",[ChannelType.GuildText]).setRequired(true))
+      .addChannelOption(o => channelOption(o,"log_channel","Where raid alerts are sent",[ChannelType.GuildText]))
+      .addIntegerOption(o => o.setName("joins").setDescription("Join count that triggers protection").setMinValue(3).setMaxValue(30).setRequired(true))
+      .addIntegerOption(o => o.setName("seconds").setDescription("Time window in seconds").setMinValue(5).setMaxValue(120).setRequired(true))
+      .addIntegerOption(o => o.setName("lock_minutes").setDescription("How long to lock the channel").setMinValue(1).setMaxValue(60).setRequired(true)))
+    .addSubcommand(s => s.setName("disable").setDescription("Disable join-spike protection.")),
+  new SlashCommandBuilder().setName("customcmd").setDescription("Create simple custom text commands.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("set").setDescription("Create or replace a custom command.")
+      .addStringOption(o => o.setName("name").setDescription("Command name, without !").setMinLength(2).setMaxLength(24).setRequired(true))
+      .addStringOption(o => o.setName("response").setDescription("Response text").setMaxLength(1800).setRequired(true)))
+    .addSubcommand(s => s.setName("delete").setDescription("Delete a custom command.")
+      .addStringOption(o => o.setName("name").setDescription("Command name").setRequired(true))),
+  new SlashCommandBuilder().setName("autoresponder").setDescription("Automatically reply to configured phrases.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("add").setDescription("Add a phrase and response.")
+      .addStringOption(o => o.setName("trigger").setDescription("Text to look for").setMinLength(2).setMaxLength(80).setRequired(true))
+      .addStringOption(o => o.setName("response").setDescription("Automatic response").setMaxLength(1500).setRequired(true)))
+    .addSubcommand(s => s.setName("remove").setDescription("Remove an autoresponder by trigger.")
+      .addStringOption(o => o.setName("trigger").setDescription("Existing trigger").setRequired(true))),
+  new SlashCommandBuilder().setName("tempvoice").setDescription("Create temporary voice channels on demand.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("setup").setDescription("Choose the join-to-create channel and category.")
+      .addChannelOption(o => channelOption(o,"lobby","Voice channel members join to create a room",[ChannelType.GuildVoice]).setRequired(true))
+      .addChannelOption(o => channelOption(o,"category","Category for temporary rooms",[ChannelType.GuildCategory])))
+    .addSubcommand(s => s.setName("disable").setDescription("Disable temporary voice channels.")),
+  new SlashCommandBuilder().setName("serverstats").setDescription("Create live server-stat voice channels.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("setup").setDescription("Create member, human and bot counters.")
+      .addChannelOption(o => channelOption(o,"category","Category to hold the counters",[ChannelType.GuildCategory]).setRequired(true)))
+    .addSubcommand(s => s.setName("disable").setDescription("Remove the configured stat counters.")),
+  new SlashCommandBuilder().setName("modmail").setDescription("Configure private member-to-staff support DMs.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("setup").setDescription("Set the category and staff role for private support tickets.")
+      .addChannelOption(o => channelOption(o,"category","Category for private modmail tickets",[ChannelType.GuildCategory]).setRequired(true))
+      .addRoleOption(o => o.setName("staff_role").setDescription("Role that can see and answer tickets").setRequired(true)))
+    .addSubcommand(s => s.setName("disable").setDescription("Disable modmail for this server.")),
+  new SlashCommandBuilder().setName("modmailclose").setDescription("Close the current modmail ticket.")
+];
+
+async function refreshStats(guild) {
+  const c = conf(guild.id), category = c.statsCategoryId && await guild.channels.fetch(c.statsCategoryId).catch(() => null);
+  if (!category) return;
+  const humans = guild.members.cache.filter(m => !m.user.bot).size;
+  const bots = guild.members.cache.filter(m => m.user.bot).size;
+  const names = [["Members",guild.memberCount],["Humans",humans],["Bots",bots]];
+  for (const [label,count] of names) {
+    let ch = guild.channels.cache.find(x => x.type === ChannelType.GuildVoice && x.parentId === category.id && x.name.startsWith(label + ":"));
+    if (ch && ch.name !== label + ": " + count) await ch.setName(label + ": " + count).catch(() => {});
+  }
+}
+async function openModmail(client, user, message) {
+  const existing = Object.entries(store.modmail).find(([,t]) => t.userId === user.id && !t.closed);
+  if (existing) {
+    const channel = await client.channels.fetch(existing[1].channelId).catch(() => null);
+    if (channel) { await channel.send({ embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:user.tag,iconURL:user.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Member reply"})] }); await user.send("Your message has been sent to the support team.").catch(()=>{}); return; }
+  }
+  for (const guild of client.guilds.cache.values()) {
+    const c = conf(guild.id);
+    if (!c.modmailCategoryId || !c.modmailStaffRoleId) continue;
+    const category = await guild.channels.fetch(c.modmailCategoryId).catch(() => null);
+    const role = await guild.roles.fetch(c.modmailStaffRoleId).catch(() => null);
+    if (!category || !role) continue;
+    const channel = await guild.channels.create({
+      name: ("mail-" + user.username).toLowerCase().replace(/[^a-z0-9-]/g,"-").slice(0,90),
+      type: ChannelType.GuildText, parent: category.id,
+      topic: "modmail:" + user.id,
+      permissionOverwrites: [
+        {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+        {id:user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
+        {id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
+        {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ReadMessageHistory]}
+      ]
+    });
+    store.modmail[channel.id] = {userId:user.id,guildId:guild.id,channelId:channel.id,closed:false};
+    await save();
+    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("advanced-modmail-close:"+channel.id).setLabel("Close ticket").setStyle(ButtonStyle.Danger));
+    await channel.send({content:"<@&"+role.id+"> New modmail from <@"+user.id+">. Reply in this channel to message them.",embeds:[new EmbedBuilder().setColor(0xff9417).setTitle("📨 New support conversation").setDescription(message.content.slice(0,3500)).setFooter({text:"Only the member and support staff can see this channel."})],components:[row],allowedMentions:{roles:[role.id],users:[user.id]}});
+    await user.send("Your message has opened a private support conversation with **"+guild.name+"**. Staff will reply here.").catch(()=>{});
+    return;
+  }
+  await user.send("Modmail is not configured on a server I can access yet. Please contact a staff member another way.").catch(()=>{});
+}
+
+function installAdvancedFeatures(client, baseCommands) {
+  baseCommands.push(...commands);
+  client.once("clientReady", async () => {
+    await load();
+    for (const guild of client.guilds.cache.values()) {
+      await guild.members.fetch().catch(()=>{});
+      await refreshStats(guild);
+    }
+  });
+
+  client.on("guildMemberAdd", async member => {
+    const c = conf(member.guild.id), raid = c.antiRaid;
+    if (raid) {
+      const now = Date.now(), list = (raidJoins.get(member.guild.id)||[]).filter(t=>now-t < raid.windowSeconds*1000);
+      list.push(now); raidJoins.set(member.guild.id,list);
+      if (list.length >= raid.joins && !raid.lockedUntil) {
+        const channel = await member.guild.channels.fetch(raid.lockChannelId).catch(()=>null);
+        if (channel) {
+          const everyone = member.guild.roles.everyone;
+          const previous = channel.permissionOverwrites.cache.get(everyone.id)?.deny.has(PermissionFlagsBits.SendMessages) || false;
+          await channel.permissionOverwrites.edit(everyone,{SendMessages:false},"Automatic anti-raid join spike protection").catch(()=>{});
+          raid.lockedUntil = now + raid.lockMinutes*60000; raid.previousDeny = previous;
+          await save();
+          const log = raid.logChannelId && await member.guild.channels.fetch(raid.logChannelId).catch(()=>null);
+          if (log?.isTextBased()) await log.send("🚨 **Possible raid detected.** "+list.length+" members joined within "+raid.windowSeconds+" seconds. "+channel+" is temporarily locked.");
+          setTimeout(async()=>{
+            const ch=await member.guild.channels.fetch(raid.lockChannelId).catch(()=>null);
+            if(ch && raid.lockedUntil && raid.lockedUntil<=Date.now()){
+              await ch.permissionOverwrites.edit(everyone,{SendMessages:raid.previousDeny?false:null},"Anti-raid temporary lock expired").catch(()=>{});
+              raid.lockedUntil=0; await save();
+              if(log?.isTextBased()) await log.send("🔓 Anti-raid temporary lock expired; previous send permission restored.");
+            }
+          },raid.lockMinutes*60000);
+        }
+      }
+    }
+    await refreshStats(member.guild);
+  });
+  client.on("guildMemberRemove", member => refreshStats(member.guild));
+  client.on("voiceStateUpdate", async (oldState,newState) => {
+    const guild=newState.guild,c=conf(guild.id), temp=c.tempVoice;
+    if (temp && newState.channelId===temp.lobbyChannelId && oldState.channelId!==newState.channelId) {
+      const category=temp.categoryId ? await guild.channels.fetch(temp.categoryId).catch(()=>null) : null;
+      const room=await guild.channels.create({name:(newState.member.displayName+"'s room").slice(0,95),type:ChannelType.GuildVoice,parent:category?.id,permissionOverwrites:[{id:newState.member.id,allow:[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers]}]}).catch(()=>null);
+      if(room){ownedVoice.set(room.id,true);await newState.setChannel(room).catch(()=>{});}
+    }
+    const old=oldState.channel;
+    if(old && ownedVoice.has(old.id) && old.members.size===0){ownedVoice.delete(old.id);await old.delete("Temporary voice channel is empty").catch(()=>{});}
+  });
+
+  client.on("messageCreate", async message => {
+    if (message.author.bot) return;
+    if (!message.guild) {
+      if (message.content.trim()) await openModmail(client,message.author,message).catch(console.error);
+      return;
+    }
+    const ticket=store.modmail[message.channel.id];
+    if(ticket && !ticket.closed && message.member) {
+      const user=await client.users.fetch(ticket.userId).catch(()=>null);
+      if(user) await user.send({embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:message.author.tag,iconURL:message.author.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Support team reply"})]}).catch(()=>{});
+      return;
+    }
+    const c=conf(message.guild.id), content=message.content.trim();
+    if(!content) return;
+    const match=/^!([a-z0-9_-]{2,24})$/i.exec(content);
+    if(match && c.customCommands[match[1].toLowerCase()]) await message.reply({content:c.customCommands[match[1].toLowerCase()],allowedMentions:{parse:[]}}).catch(()=>{});
+    const lower=content.toLowerCase();
+    const responder=(c.responders||[]).find(r=>lower.includes(r.trigger.toLowerCase()));
+    if(responder) await message.reply({content:responder.response,allowedMentions:{parse:[]}}).catch(()=>{});
+  });
+
+  client.on("interactionCreate", async interaction => {
+    try {
+      if (interaction.isButton() && interaction.customId.startsWith("advanced-modmail-close:")) {
+        const id=interaction.customId.split(":")[1],ticket=store.modmail[id];
+        if(!ticket || ticket.closed || interaction.channelId!==id) return interaction.reply({content:"This ticket is already closed.",flags:MessageFlags.Ephemeral});
+        const member=interaction.member;
+        if(!member?.permissions?.has(PermissionsBitField.Flags.ManageMessages) && !member?.roles?.cache?.has(conf(ticket.guildId).modmailStaffRoleId)) return interaction.reply({content:"Only support staff can close this ticket.",flags:MessageFlags.Ephemeral});
+        ticket.closed=true; await save();
+        await interaction.reply({content:"Ticket closed. This channel will be deleted in 5 seconds.",flags:MessageFlags.Ephemeral});
+        await interaction.channel.delete("Modmail ticket closed").catch(()=>{});
+        return;
+      }
+      if(!interaction.isChatInputCommand()) return;
+      const name=interaction.commandName, sub=interaction.options.getSubcommand(false), c=conf(interaction.guildId);
+      if(name==="antiraid") {
+        if(sub==="disable"){c.antiRaid=null;await save();return interaction.reply({content:"Anti-raid protection disabled.",flags:MessageFlags.Ephemeral});}
+        const lock=interaction.options.getChannel("lock_channel",true),log=interaction.options.getChannel("log_channel");
+        c.antiRaid={lockChannelId:lock.id,logChannelId:log?.id||"",joins:interaction.options.getInteger("joins",true),windowSeconds:interaction.options.getInteger("seconds",true),lockMinutes:interaction.options.getInteger("lock_minutes",true),lockedUntil:0,previousDeny:false};
+        await save();return interaction.reply({content:"Anti-raid enabled. If the configured number of members join in the selected time window, I will temporarily block @everyone from sending messages in "+lock+".",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="customcmd") {
+        const key=interaction.options.getString("name",true).toLowerCase().replace(/^!/,"");
+        if(!/^[a-z0-9_-]{2,24}$/.test(key)) return interaction.reply({content:"Use 2–24 letters, numbers, underscores or hyphens.",flags:MessageFlags.Ephemeral});
+        if(sub==="delete") delete c.customCommands[key]; else c.customCommands[key]=interaction.options.getString("response",true);
+        await save();return interaction.reply({content:sub==="delete"?"Custom command deleted.":"Created **!"+key+"**. Members can use it in chat.",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="autoresponder") {
+        const trigger=interaction.options.getString("trigger",true).trim();
+        if(sub==="remove") c.responders=(c.responders||[]).filter(r=>r.trigger.toLowerCase()!==trigger.toLowerCase());
+        else {c.responders||=[];c.responders=c.responders.filter(r=>r.trigger.toLowerCase()!==trigger.toLowerCase());c.responders.push({trigger,response:interaction.options.getString("response",true)});}
+        await save();return interaction.reply({content:sub==="remove"?"Autoresponder removed.":"Autoresponder saved. It replies when a message contains that phrase.",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="tempvoice") {
+        if(sub==="disable"){c.tempVoice=null;await save();return interaction.reply({content:"Temporary voice channels disabled.",flags:MessageFlags.Ephemeral});}
+        const lobby=interaction.options.getChannel("lobby",true),category=interaction.options.getChannel("category");
+        c.tempVoice={lobbyChannelId:lobby.id,categoryId:category?.id||""};await save();
+        return interaction.reply({content:"Temporary voice channels enabled. Members joining "+lobby+" will receive their own room.",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="serverstats") {
+        if(sub==="disable"){
+          const cat=await interaction.guild.channels.fetch(c.statsCategoryId).catch(()=>null);
+          if(cat) for(const ch of cat.children.cache.values()) if(["Members:","Humans:","Bots:"].some(x=>ch.name.startsWith(x))) await ch.delete().catch(()=>{});
+          c.statsCategoryId="";await save();return interaction.reply({content:"Server-stat counters removed.",flags:MessageFlags.Ephemeral});
+        }
+        const category=interaction.options.getChannel("category",true);c.statsCategoryId=category.id;await interaction.guild.members.fetch().catch(()=>{});
+        for(const [label,count] of [["Members",interaction.guild.memberCount],["Humans",interaction.guild.members.cache.filter(m=>!m.user.bot).size],["Bots",interaction.guild.members.cache.filter(m=>m.user.bot).size]]) {
+          if(!interaction.guild.channels.cache.some(x=>x.parentId===category.id&&x.name.startsWith(label+":"))) await interaction.guild.channels.create({name:label+": "+count,type:ChannelType.GuildVoice,parent:category.id,permissionOverwrites:[{id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.Connect]}]}).catch(()=>{});
+        }
+        await save();return interaction.reply({content:"Created live member, human and bot counters in "+category+".",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="modmail") {
+        if(sub==="disable"){c.modmailCategoryId="";c.modmailStaffRoleId="";await save();return interaction.reply({content:"Modmail disabled for this server.",flags:MessageFlags.Ephemeral});}
+        c.modmailCategoryId=interaction.options.getChannel("category",true).id;c.modmailStaffRoleId=interaction.options.getRole("staff_role",true).id;await save();
+        return interaction.reply({content:"Modmail enabled. Members can DM me to open a private staff ticket.",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="modmailclose") {
+        const ticket=store.modmail[interaction.channelId];
+        if(!ticket || ticket.closed) return interaction.reply({content:"This is not an open modmail ticket.",flags:MessageFlags.Ephemeral});
+        const staff=conf(ticket.guildId).modmailStaffRoleId;
+        if(!interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageMessages) && !interaction.member.roles.cache.has(staff)) return interaction.reply({content:"Only support staff can close this ticket.",flags:MessageFlags.Ephemeral});
+        ticket.closed=true;await save();await interaction.reply({content:"Ticket closed. Deleting this channel in 5 seconds."});setTimeout(()=>interaction.channel.delete("Modmail closed").catch(()=>{}),5000);
+      }
+    } catch(e) {
+      console.error("Advanced feature error:",e);
+      const msg="Couldn't complete that feature: "+(e.message||"Unknown error.");
+      if(interaction.deferred||interaction.replied) await interaction.followUp({content:msg,flags:MessageFlags.Ephemeral}).catch(()=>{});
+      else await interaction.reply({content:msg,flags:MessageFlags.Ephemeral}).catch(()=>{});
+    }
+  });
+}
+module.exports = { installAdvancedFeatures };
