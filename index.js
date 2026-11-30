@@ -12,6 +12,7 @@ const {
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
 const { startDashboard } = require("./dashboard");
 const { installCommunityFeatures } = require("./community");
+const { installAdvancedFeatures } = require("./advanced");
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
@@ -165,6 +166,7 @@ const commands = [
 ];
 
 installCommunityFeatures(client, commands);
+installAdvancedFeatures(client, commands);
 
 async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
