@@ -486,6 +486,7 @@ client.on("interactionCreate", async interaction => {
     if (interaction.guildId !== guildId || interaction.user.id !== requesterId || !interaction.memberPermissions?.has(Permissions.ManageGuild)) {
       await interaction.reply({ content: "This import confirmation belongs to the staff member who started it in the original server.", flags: MessageFlags.Ephemeral }); return;
     }
+    if (action === "cancel") { await interaction.update({ content: "Arcane XP import cancelled. No XP was changed.", components: [], embeds: [] }); return; }
     if (action !== "confirm") return;
     await interaction.deferUpdate();
     try {
