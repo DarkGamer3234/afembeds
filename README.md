@@ -7,7 +7,10 @@ A Discord.js bot for Altarfall with JSON embeds, Discord Components V2, giveaway
 - Node.js 20.18.0 or newer
 - A Discord application and bot token
 - Invite scopes: `bot` and `applications.commands`
-- Enable **Message Content Intent** in Discord Developer Portal → Bot → Privileged Gateway Intents for AutoMod
+- Enable **Message Content Intent** in Discord Developer Portal → Bot → Privileged Gateway Intents for AutoMod, message edit/delete logs and starboard previews.
+- Enable **Server Members Intent** for welcome/goodbye messages and automatic roles.
+- Give the bot **Manage Roles** (and place its highest role above assignable roles) for autoroles, reaction roles and level rewards.
+- Give the bot **Manage Server** to track invite uses; invite tracking cannot reliably attribute vanity invites or joins when Discord does not expose an invite-use change.
 
 ## FadeHost environment variables
 
@@ -82,8 +85,23 @@ Give the bot View Channel, Send Messages, Embed Links and Read Message History i
 - `/partner announce` — staff posts an approved partnership
 
 ### Giveaways and community
-- `/giveaway create`, `/giveaway end`, `/giveaway reroll`
+- `/giveaway create`, `/giveaway end`, `/giveaway reroll` — giveaways also support an optional required role and bonus-role entries.
 - `/poll` — reaction poll with 2–10 choices
+- `/welcome setup|disable` and `/goodbye setup|disable` — configurable member messages. Placeholders: `{user}`, `{username}`, `{server}`, `{memberCount}`.
+- `/autorole set|disable` — automatically assign a role to new members.
+- `/reactionrole create` — post a button that members can use to add/remove a role.
+- `/suggestions setup|disable` and `/suggest` — suggestions with persistent upvotes/downvotes.
+- `/starboard setup|disable` — publish messages that reach a ⭐ reaction threshold.
+- `/eventlogs set|disable` — log member joins/leaves, role changes and message edits/deletions.
+- `/invites` — tracked invite counts and a top-inviter list (requires Manage Server permission for the bot).
+- `/levelreward set|remove` — automatically award roles at XP levels.
+- `/remind` — set a personal DM reminder up to 30 days ahead.
+
+## Community feature configuration
+
+Most community features can be configured in the website dashboard under **Server settings**, or with their slash commands. Community feature data is stored separately in `community-data.json`, `suggestions-data.json` and `reminders-data.json`; these files are created automatically and should be retained between restarts. The dashboard supports welcome/goodbye channels and messages, autorole, suggestions, starboard, event logs and level-up announcement settings. Use slash commands for reaction-role panel creation, level rewards and personal reminders.
+
+Giveaway role options are optional: set `required_role` to restrict entry, or `bonus_role` plus `bonus_entries` (1–5) to give qualifying members extra weighted chances. Each person can still win only once per giveaway.
 
 ### Moderation
 - `/mod ban`, `/mod kick`, `/mod timeout`, `/mod unban`, `/mod purge`, `/mod warn`
