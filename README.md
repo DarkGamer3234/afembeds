@@ -11,6 +11,9 @@ A Discord.js bot for Altarfall with JSON embeds, Discord Components V2, giveaway
 - Enable **Server Members Intent** for welcome/goodbye messages and automatic roles.
 - Give the bot **Manage Roles** (and place its highest role above assignable roles) for autoroles, reaction roles and level rewards.
 - Give the bot **Manage Server** to track invite uses; invite tracking cannot reliably attribute vanity invites or joins when Discord does not expose an invite-use change.
+- Enable **Direct Messages Intent** (Gateway Direct Messages) and keep the Channel partial enabled in the bot for modmail.
+- Give the bot **Manage Channels**, **Manage Roles**, **Move Members**, **View Channels**, **Send Messages** and **Connect** as needed for anti-raid, temporary voice rooms, counters and modmail.
+- Anti-raid only locks the single text channel selected in `/antiraid setup`; choose a dedicated channel and test it with staff before relying on it.
 
 ## FadeHost environment variables
 
@@ -96,12 +99,24 @@ Give the bot View Channel, Send Messages, Embed Links and Read Message History i
 - `/invites` — tracked invite counts and a top-inviter list (requires Manage Server permission for the bot).
 - `/levelreward set|remove` — automatically award roles at XP levels.
 - `/remind` — set a personal DM reminder up to 30 days ahead.
+- `/antiraid setup|disable` — detects join spikes and temporarily locks one configured text channel, then restores it automatically.
+- `/customcmd set|delete` — create simple `!command` text responses.
+- `/autoresponder add|remove` — reply automatically when messages contain configured phrases.
+- `/tempvoice setup|disable` — members join a lobby voice channel to create their own temporary voice room; empty rooms are deleted.
+- `/serverstats setup|disable` — creates live Members, Humans and Bots voice-channel counters.
+- `/modmail setup|disable` — members DM the bot to open private staff tickets; staff reply from the ticket channel. `/modmailclose` closes a ticket.
 
 ## Community feature configuration
 
 Most community features can be configured in the website dashboard under **Server settings**, or with their slash commands. Community feature data is stored separately in `community-data.json`, `suggestions-data.json` and `reminders-data.json`; these files are created automatically and should be retained between restarts. The dashboard supports welcome/goodbye channels and messages, autorole, suggestions, starboard, event logs and level-up announcement settings. Use slash commands for reaction-role panel creation, level rewards and personal reminders.
 
 Giveaway role options are optional: set `required_role` to restrict entry, or `bonus_role` plus `bonus_entries` (1–5) to give qualifying members extra weighted chances. Each person can still win only once per giveaway.
+
+## Advanced server features
+
+Run these setup commands in each server where you want the feature enabled. They require **Manage Server** unless otherwise stated. Settings are saved in `advanced-data.json` and persist across restarts. Custom commands use the `!name` prefix; autoresponders match phrases case-insensitively. Modmail needs Direct Messages enabled in the Developer Portal, plus a private category and staff role. Staff can reply in the private ticket channel and use `/modmailclose` or the Close ticket button.
+
+Temporary voice rooms are named `temp-...`, moved into the configured category and deleted when empty. Server stats create three locked voice channels; `/serverstats disable` removes those counters. Anti-raid watches member joins within the configured time window and temporarily blocks @everyone from sending messages in one selected text channel; staff roles with explicit channel overrides may still be able to talk. Review channel permission overwrites before enabling it.
 
 ### Moderation
 - `/mod ban`, `/mod kick`, `/mod timeout`, `/mod unban`, `/mod purge`, `/mod warn`
