@@ -138,6 +138,17 @@ Giveaways and partnership applications are saved in JSON files in the app direct
 The bot needs Manage Channels, View Channels, Send Messages, Embed Links and Read Message History. The configured staff role must exist in the server. The person running `/settings` or `/ticket panel` needs Manage Server.
 
 
+
+### Ticket categories and automatic cleanup
+- In `/settings`, choose **Ticket categories** and paste the category IDs for support tickets and partnership tickets. New channels are created inside those categories.
+- If a support-ticket owner leaves the Discord server, the bot automatically closes and deletes their open support ticket.
+- The bot needs Manage Channels and the category must be available to it.
+
+### Staff applications
+- Configure the staff application roles in `/settings` using **Staff application roles**. Enter role names separated by commas (up to five).
+- Set the staff review channel using the existing **Review channel** setting.
+- Run `/staffapply channel:#channel` to post the staff application embed. Members choose a role and submit a short application; applications are sent to the review channel.
+
 ## Staff direct-message tools
 
 The `/dm` command is restricted to the configured Altarfall staff role and requires an explicit confirmation button before sending:
