@@ -136,6 +136,8 @@ async function updateInviteSnapshot(guild) { await loadInviteSnapshot(guild); }
 
 function installCommunityFeatures(client, baseCommands) {
   baseCommands.push(...commands);
+  client.dashboardGetCommunitySettings = guildId => cfg(guildId);
+  client.dashboardSaveCommunitySettings = () => writeJson(DATA, data);
   client.applyLevelRewards = async (guild, userId, level) => {
     const c = cfg(guild.id);
     const member = await guild.members.fetch(userId).catch(() => null);
