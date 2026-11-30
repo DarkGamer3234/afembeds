@@ -196,7 +196,8 @@ async function saveGuildSettings() {
 function getSettings(guildId) {
   const defaults = {
     partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
-    staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "",
+    staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "", supportCategoryId: "", partnerCategoryId: "",
+    staffApplicationRoles: ["Moderator", "Helper", "Trial Moderator"], staffApplicationChannelId: "",
     partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true,
     autoModEnabled: true, filterBadWords: true, filterInvites: true, filterLinks: false, filterMentions: true, filterSpam: true, customBadWords: []
   };
@@ -250,6 +251,9 @@ function settingsEmbed(guildId) {
       { name: "Review channel", value: x.reviewChannelId ? "<#" + x.reviewChannelId + ">" : "Not set", inline: true },
       { name: "Staff log channel", value: x.staffLogChannelId ? "<#" + x.staffLogChannelId + ">" : "Not set", inline: true },
       { name: "Staff role", value: x.staffRoleId ? "<@&" + x.staffRoleId + ">" : "Not set", inline: true },
+      { name: "Ticket category", value: x.supportCategoryId ? "<#" + x.supportCategoryId + ">" : "Not set", inline: true },
+      { name: "Partner category", value: x.partnerCategoryId ? "<#" + x.partnerCategoryId + ">" : "Not set", inline: true },
+      { name: "Staff application roles", value: (x.staffApplicationRoles || []).join(", ").slice(0, 1024) || "None", inline: false },
       { name: "Ping user", value: x.partnerPingUserId ? "<@" + x.partnerPingUserId + ">" : "Not set", inline: true },
       { name: "AutoMod", value: x.autoModEnabled ? "🟢 Enabled" : "🔴 Disabled", inline: true },
       { name: "Bad-word filter", value: x.filterBadWords ? "🟢 On" : "🔴 Off", inline: true },
@@ -269,7 +273,9 @@ function settingsRows() {
     ),
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("settings:edit").setLabel("Edit channels, role & ping").setEmoji("🛠️").setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId("settings:log-edit").setLabel("Set staff log channel").setEmoji("📋").setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId("settings:log-edit").setLabel("Set staff log channel").setEmoji("📋").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:ticket-categories").setLabel("Ticket categories").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:staff-roles").setLabel("Staff application roles").setStyle(ButtonStyle.Secondary)
     ),
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("settings:automod-toggle:autoModEnabled").setLabel("Toggle AutoMod").setStyle(ButtonStyle.Primary),
@@ -479,6 +485,19 @@ client.on("interactionCreate", async interaction => {
       }
       return;
     }
+    if (interaction.customId === "settings:ticket-categories") {
+      const modal = new ModalBuilder().setCustomId("settings:ticket-categories-modal").setTitle("Ticket channel categories");
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("support_category").setLabel("Support ticket category ID").setStyle(TextInputStyle.Short).setRequired(false).setValue(config.supportCategoryId || "").setMaxLength(25)),
+        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("partner_category").setLabel("Partnership ticket category ID").setStyle(TextInputStyle.Short).setRequired(false).setValue(config.partnerCategoryId || "").setMaxLength(25))
+      );
+      await interaction.showModal(modal); return;
+    }
+    if (interaction.customId === "settings:staff-roles") {
+      const modal = new ModalBuilder().setCustomId("settings:staff-roles-modal").setTitle("Staff application roles");
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("staff_roles").setLabel("Role names, separated by commas").setStyle(TextInputStyle.Paragraph).setRequired(true).setValue((config.staffApplicationRoles || []).join(", ").slice(0, 1000)).setMaxLength(1000)));
+      await interaction.showModal(modal); return;
+    }
     if (interaction.customId === "settings:log-edit") {
       const modal = new ModalBuilder().setCustomId("settings:log-modal").setTitle("Staff action log channel");
       modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("staff_log_channel").setLabel("Staff log channel ID (blank disables logs)").setStyle(TextInputStyle.Short).setRequired(false).setValue(config.staffLogChannelId || "").setMaxLength(25)));
@@ -513,6 +532,22 @@ client.on("interactionCreate", async interaction => {
     getSettings(interaction.guildId).customBadWords = words; await saveGuildSettings();
     await interaction.reply({ content: "Saved " + words.length + " custom blocked words. The built-in list remains active.", flags: MessageFlags.Ephemeral }); return;
   }
+  if (interaction.isModalSubmit() && interaction.customId === "settings:ticket-categories-modal") {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const config = getSettings(interaction.guildId);
+    const support = interaction.fields.getTextInputValue("support_category").trim();
+    const partner = interaction.fields.getTextInputValue("partner_category").trim();
+    for (const value of [support, partner]) if (value && !/^\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter valid category IDs, or leave a field blank.", flags: MessageFlags.Ephemeral }); return; }
+    config.supportCategoryId = support; config.partnerCategoryId = partner; await saveGuildSettings();
+    await interaction.reply({ content: "Saved ticket categories. New tickets will be created in the selected categories.", flags: MessageFlags.Ephemeral }); return;
+  }
+  if (interaction.isModalSubmit() && interaction.customId === "settings:staff-roles-modal") {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const roles = [...new Set(interaction.fields.getTextInputValue("staff_roles").split(",").map(x => x.trim()).filter(x => x && x.length <= 60))].slice(0, 5);
+    if (!roles.length) { await interaction.reply({ content: "Add at least one role name.", flags: MessageFlags.Ephemeral }); return; }
+    getSettings(interaction.guildId).staffApplicationRoles = roles; await saveGuildSettings();
+    await interaction.reply({ content: "Saved staff application roles: " + roles.join(", "), flags: MessageFlags.Ephemeral }); return;
+  }
   if (interaction.isModalSubmit() && interaction.customId === "settings:log-modal") {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const value = interaction.fields.getTextInputValue("staff_log_channel").trim();
@@ -545,6 +580,7 @@ client.on("interactionCreate", async interaction => {
     const safe = interaction.user.username.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30) || "member";
     const ticket = await interaction.guild.channels.create({
       name: "ticket-" + safe, type: ChannelType.GuildText,
+      parent: config.supportCategoryId || undefined,
       topic: "Support ticket opened by " + interaction.user.tag + " (" + interaction.user.id + ")",
       permissionOverwrites: [
         { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
@@ -595,6 +631,7 @@ client.on("interactionCreate", async interaction => {
     const ticket = await interaction.guild.channels.create({
       name: "partner-" + safeName,
       type: ChannelType.GuildText,
+      parent: config.partnerCategoryId || undefined,
       topic: "Partnership application from " + interaction.user.tag + " (" + interaction.user.id + ")",
       permissionOverwrites: [
         { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
@@ -1053,6 +1090,16 @@ client.on("messageCreate", async message => {
     await message.channel.send({ content: "🚨 " + message.author + " was timed out for 5 minutes for spamming.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
     spamBuckets.delete(key);
   }
+});
+
+client.on("guildMemberRemove", async member => {
+  const leaving = Object.values(ticketRecords).filter(t => t.guildId === member.guild.id && t.userId === member.id && !t.closed);
+  for (const record of leaving) {
+    record.closed = true; record.closedAt = Date.now(); record.closeReason = "Ticket owner left the server";
+    const channel = await member.guild.channels.fetch(record.channelId).catch(() => null);
+    if (channel) await channel.delete("Ticket automatically closed because the ticket owner left the server").catch(() => {});
+  }
+  if (leaving.length) await saveGuildSettings().catch(error => console.error("Could not save auto-closed tickets:", error));
 });
 
 client.on("error", error => console.error("Discord client error:", error));
