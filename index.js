@@ -481,6 +481,21 @@ client.once("clientReady", async () => {
 });
 
 client.on("interactionCreate", async interaction => {
+  if (interaction.isButton() && interaction.customId.startsWith("xpimport:")) {
+    const [, action, guildId, requesterId] = interaction.customId.split(":");
+    if (interaction.guildId !== guildId || interaction.user.id !== requesterId || !interaction.memberPermissions?.has(Permissions.ManageGuild)) {
+      await interaction.reply({ content: "This import confirmation belongs to the staff member who started it in the original server.", flags: MessageFlags.Ephemeral }); return;
+    }
+    if (action !== "confirm") return;
+    await interaction.deferUpdate();
+    try {
+      const result = await importArcaneForGuild(guildId);
+      await interaction.editReply({ content: "✅ Arcane XP import complete. Imported **" + result.imported + "** members, kept **" + result.kept + "** existing Altarfall records, total **" + result.total + "**. Run /leaderboard to see the rankings.", embeds: [], components: [] });
+    } catch (error) {
+      await interaction.editReply({ content: "❌ " + error.message, embeds: [], components: [] });
+    }
+    return;
+  }
   if (interaction.isButton() && interaction.customId.startsWith("dm:")) {
     const [, action, jobId] = interaction.customId.split(":");
     const job = pendingDmJobs.get(jobId);
@@ -896,9 +911,15 @@ client.on("interactionCreate", async interaction => {
 
     if (interaction.commandName === "importxp") {
       if (!interaction.guild || !interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server and must run this inside Altarfall." }); return; }
-      await interaction.deferReply(ephemeral);
-      const result = await importArcaneForGuild(interaction.guildId);
-      await interaction.editReply("✅ Arcane XP import complete. Imported **" + result.imported + "** members, kept **" + result.kept + "** existing Altarfall records, total **" + result.total + "**. Run /leaderboard to see the rankings.");
+      if (xpRecords.importedGuilds[interaction.guildId]) { await interaction.reply({ ...ephemeral, content: "Arcane XP has already been imported into this server." }); return; }
+      const parsed = JSON.parse(await fs.readFile(ARCANE_IMPORT_FILE, "utf8"));
+      const existing = parsed.levels.filter(entry => xpRecords.members[xpKey(interaction.guildId, String(entry.userId))]).length;
+      const importable = parsed.levels.length - existing;
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("xpimport:confirm:" + interaction.guildId + ":" + interaction.user.id).setLabel("Confirm XP import").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("xpimport:cancel:" + interaction.guildId + ":" + interaction.user.id).setLabel("Cancel").setStyle(ButtonStyle.Secondary)
+      );
+      await interaction.reply({ ...ephemeral, content: "**Arcane XP import preview**\\nMembers in export: **" + parsed.levels.length + "**\\nNew records to import: **" + importable + "**\\nExisting Altarfall records to keep: **" + existing + "**\\n\\nThis is a one-time import for this server. Imported XP and levels will be preserved. New level progress starts at zero. Continue?", components: [row] });
       return;
     }
     if (interaction.commandName === "rank") {
