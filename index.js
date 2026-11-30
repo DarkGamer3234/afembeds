@@ -267,6 +267,7 @@ function getSettings(guildId) {
     partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
     staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "", supportCategoryId: "", partnerCategoryId: "",
     staffApplicationRoles: ["Moderator", "Helper", "Trial Moderator"], staffApplicationChannelId: "",
+    levelUpAnnouncements: true, levelUpChannelId: "",
     partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true,
     autoModEnabled: true, filterBadWords: true, filterInvites: true, filterLinks: false, filterMentions: true, filterSpam: true, customBadWords: []
   };
@@ -330,7 +331,9 @@ function settingsEmbed(guildId) {
       { name: "Link filter", value: x.filterLinks ? "🟢 On" : "🔴 Off", inline: true },
       { name: "Mention filter", value: x.filterMentions ? "🟢 On" : "🔴 Off", inline: true },
       { name: "Spam filter", value: x.filterSpam ? "🟢 On" : "🔴 Off", inline: true },
-      { name: "Custom blocked words", value: String((x.customBadWords || []).length), inline: true }
+      { name: "Custom blocked words", value: String((x.customBadWords || []).length), inline: true },
+      { name: "Level-up announcements", value: x.levelUpAnnouncements ? "🟢 Enabled" : "🔴 Disabled", inline: true },
+      { name: "Level-up channel", value: x.levelUpChannelId ? "<#" + x.levelUpChannelId + ">" : "Same channel as the message", inline: true }
     ).setFooter({ text: "Altarfall • Per-server settings" });
 }
 function settingsRows() {
@@ -356,6 +359,10 @@ function settingsRows() {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("settings:automod-toggle:filterSpam").setLabel("Spam").setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId("settings:badwords-edit").setLabel("Edit custom blocked words").setEmoji("🚫").setStyle(ButtonStyle.Secondary)
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("settings:toggle:levelUpAnnouncements").setLabel("Toggle level-up messages").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("settings:xp-edit").setLabel("Set level-up channel").setEmoji("🏆").setStyle(ButtonStyle.Primary)
     )
   ];
 }
@@ -558,6 +565,11 @@ client.on("interactionCreate", async interaction => {
   if (interaction.isButton() && interaction.customId.startsWith("settings:")) {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const config = getSettings(interaction.guildId);
+    if (interaction.customId === "settings:xp-edit") {
+      const modal = new ModalBuilder().setCustomId("settings:xp-modal").setTitle("Level-up announcement channel");
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("xp_channel").setLabel("Channel ID (blank = message channel)").setStyle(TextInputStyle.Short).setRequired(false).setValue(config.levelUpChannelId || "").setMaxLength(25)));
+      await interaction.showModal(modal); return;
+    }
     if (interaction.customId === "settings:badwords-edit") {
       const modal = new ModalBuilder().setCustomId("settings:badwords-modal").setTitle("Custom blocked words");
       modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("custom_bad_words").setLabel("Extra words, comma-separated (blank clears)").setStyle(TextInputStyle.Paragraph).setRequired(false).setValue((config.customBadWords || []).join(", ").slice(0, 4000)).setMaxLength(4000)));
@@ -602,7 +614,7 @@ client.on("interactionCreate", async interaction => {
       await interaction.showModal(modal); return;
     }
     const key = interaction.customId.split(":")[2];
-    if (["partnerAutoPanel", "ticketsEnabled", "ticketPing"].includes(key)) {
+    if (["partnerAutoPanel", "ticketsEnabled", "ticketPing", "levelUpAnnouncements"].includes(key)) {
       config[key] = !config[key]; await saveGuildSettings();
       if (key === "partnerAutoPanel" && config.partnerAutoPanel) await ensurePanel(interaction.guild, "partner", config.partnerPanelChannelId);
       if (key === "ticketsEnabled" && config.ticketsEnabled && config.ticketPanelChannelId) await ensurePanel(interaction.guild, "ticket", config.ticketPanelChannelId);
@@ -611,6 +623,14 @@ client.on("interactionCreate", async interaction => {
     return;
   }
 
+  if (interaction.isModalSubmit() && interaction.customId === "settings:xp-modal") {
+    if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
+    const value = interaction.fields.getTextInputValue("xp_channel").trim();
+    if (value && !/^\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord text channel ID, or leave it blank to use the channel where the member levels up.", flags: MessageFlags.Ephemeral }); return; }
+    getSettings(interaction.guildId).levelUpChannelId = value;
+    await saveGuildSettings();
+    await interaction.reply({ content: value ? "Level-up announcements will be sent to <#" + value + ">." : "Level-up announcements will be sent in the channel where the member earns the level.", flags: MessageFlags.Ephemeral }); return;
+  }
   if (interaction.isModalSubmit() && interaction.customId === "settings:badwords-modal") {
     if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "You need Manage Server to change bot settings.", flags: MessageFlags.Ephemeral }); return; }
     const raw = interaction.fields.getTextInputValue("custom_bad_words");
@@ -1272,8 +1292,11 @@ client.on("messageCreate", async message => {
     levelsGained++;
   }
   await saveXpRecords().catch(error => console.error("Could not save XP records:", error));
-  if (levelsGained) {
-    await message.channel.send({ content: "🎉 " + message.author + " reached **Level " + record.level + "**! Keep chatting to earn more XP.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
+  if (levelsGained && config.levelUpAnnouncements !== false) {
+    const destination = config.levelUpChannelId ? await message.guild.channels.fetch(config.levelUpChannelId).catch(() => null) : message.channel;
+    if (destination?.isTextBased() && destination.send) {
+      await destination.send({ content: "🎉 " + message.author + " reached **Level " + record.level + "**! Keep chatting to earn more XP.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
+    }
   }
 });
 client.on("guildMemberRemove", async member => {
