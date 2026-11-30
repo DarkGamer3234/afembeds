@@ -158,3 +158,14 @@ The `/dm` command is restricted to the configured Altarfall staff role and requi
 - `/dm everyone` — message all non-bot members in the server.
 
 Bulk messages are sent sequentially with a delay; members with closed DMs are counted as failed. Use this only for relevant server communications, avoid repeated unsolicited messages, and respect members who do not want DMs. The bot needs the **Server Members Intent** enabled in Discord Developer Portal (Bot → Privileged Gateway Intents) for role/everyone targeting. The code requests `GuildMembers` intent; restart the bot after enabling it.
+
+
+## Arcane XP import and Altarfall leveling
+
+- The exported Arcane leaderboard is included in `arcane-import.json` (26 Discord user IDs).
+- Run `/importxp` once in the target server as a member with **Manage Server**. The import is one-time per server to prevent accidental duplicates. Existing Altarfall XP records are kept rather than overwritten.
+- Imported XP totals, levels and message counts are preserved. New Altarfall progress toward the next level starts at zero, because Arcane's historical progress within each level is not included in the export.
+- Members earn a random 15–25 XP for an eligible message, with a 60-second per-member cooldown. Messages removed by AutoMod do not earn XP.
+- XP is stored in `xp-data.json` and survives restarts as long as FadeHost keeps the app directory persistent.
+- `/rank` shows a member's level, total XP, message count and progress toward their next level. `/leaderboard` shows the top 10 members.
+- Altarfall's new level progression uses 100 XP for level 1, then increases the next-level requirement by 50 XP per level. This is a new Altarfall progression curve; imported historical levels are retained as-is.
