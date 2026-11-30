@@ -129,6 +129,8 @@ function installAdvancedFeatures(client, baseCommands) {
     for (const guild of client.guilds.cache.values()) {
       await guild.members.fetch().catch(()=>{});
       await refreshStats(guild);
+      const temp = conf(guild.id).tempVoice;
+      if (temp) for (const channel of guild.channels.cache.values()) if (channel.type === ChannelType.GuildVoice && channel.name.startsWith("temp-") && (!temp.categoryId || channel.parentId === temp.categoryId)) ownedVoice.set(channel.id,true);
     }
   });
 
@@ -165,7 +167,7 @@ function installAdvancedFeatures(client, baseCommands) {
     const guild=newState.guild,c=conf(guild.id), temp=c.tempVoice;
     if (temp && newState.channelId===temp.lobbyChannelId && oldState.channelId!==newState.channelId) {
       const category=temp.categoryId ? await guild.channels.fetch(temp.categoryId).catch(()=>null) : null;
-      const room=await guild.channels.create({name:(newState.member.displayName+"'s room").slice(0,95),type:ChannelType.GuildVoice,parent:category?.id,permissionOverwrites:[{id:newState.member.id,allow:[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers]}]}).catch(()=>null);
+      const room=await guild.channels.create({name:("temp-"+newState.member.displayName).slice(0,95),type:ChannelType.GuildVoice,parent:category?.id,permissionOverwrites:[{id:newState.member.id,allow:[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers]}]}).catch(()=>null);
       if(room){ownedVoice.set(room.id,true);await newState.setChannel(room).catch(()=>{});}
     }
     const old=oldState.channel;
