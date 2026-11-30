@@ -11,6 +11,7 @@ const {
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
 const { startDashboard } = require("./dashboard");
+const { installCommunityFeatures } = require("./community");
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
@@ -159,6 +160,8 @@ const commands = [
   new SlashCommandBuilder().setName("leaderboard").setDescription("Show the top 10 Altarfall XP members."),
   new SlashCommandBuilder().setName("help").setDescription("Show all Altarfall bot commands.")
 ];
+
+installCommunityFeatures(client, commands);
 
 async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
@@ -1292,6 +1295,7 @@ client.on("messageCreate", async message => {
     levelsGained++;
   }
   await saveXpRecords().catch(error => console.error("Could not save XP records:", error));
+  if (levelsGained) await client.applyLevelRewards?.(message.guild, message.author.id, record.level);
   if (levelsGained && config.levelUpAnnouncements !== false) {
     const destination = config.levelUpChannelId ? await message.guild.channels.fetch(config.levelUpChannelId).catch(() => null) : message.channel;
     if (destination?.isTextBased() && destination.send) {
