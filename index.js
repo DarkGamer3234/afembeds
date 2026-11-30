@@ -100,6 +100,8 @@ const commands = [
   new SlashCommandBuilder().setName("ticket").setDescription("Ticket system.")
     .addSubcommand(s => s.setName("panel").setDescription("Post a support ticket panel.")
       .addChannelOption(o => o.setName("channel").setDescription("Where to post the ticket panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))),
+  new SlashCommandBuilder().setName("staffapply").setDescription("Post the staff application panel.")
+    .addChannelOption(o => o.setName("channel").setDescription("Where to post the staff application panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)),
   new SlashCommandBuilder().setName("dm").setDescription("Send a direct message to a member, role or server members.")
     .addSubcommand(sub => sub.setName("user").setDescription("DM one specific member.")
       .addUserOption(o => o.setName("member").setDescription("Who to message").setRequired(true))
@@ -607,6 +609,37 @@ client.on("interactionCreate", async interaction => {
     setTimeout(() => interaction.channel?.delete("Support ticket closed").catch(() => {}), 5000); return;
   }
 
+  if (interaction.isButton() && interaction.customId.startsWith("staffapply:open:")) {
+    const index = Number(interaction.customId.split(":")[2]);
+    const role = getSettings(interaction.guildId).staffApplicationRoles?.[index];
+    if (!role) { await interaction.reply({ content: "That staff role is no longer available. Please use the latest application panel.", flags: MessageFlags.Ephemeral }); return; }
+    const modal = new ModalBuilder().setCustomId("staffapply:submit:" + index).setTitle("Apply: " + role.slice(0, 35));
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("age").setLabel("Your age (optional)").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(10)),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("experience").setLabel("Why should we choose you?").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("availability").setLabel("Your availability").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(200))
+    );
+    await interaction.showModal(modal); return;
+  }
+  if (interaction.isModalSubmit() && interaction.customId.startsWith("staffapply:submit:")) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const index = Number(interaction.customId.split(":")[2]);
+    const role = getSettings(interaction.guildId).staffApplicationRoles?.[index];
+    const reviewId = getSettings(interaction.guildId).reviewChannelId;
+    const channel = reviewId ? await interaction.guild.channels.fetch(reviewId).catch(() => null) : null;
+    if (!role || !channel?.isTextBased() || !channel.send) throw new Error("Staff application review channel is not configured. Ask an administrator to set the review channel in /settings.");
+    const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("📝 Staff Application")
+      .addFields(
+        { name: "Applicant", value: interaction.user.tag + " (" + interaction.user.id + ")" },
+        { name: "Role", value: role, inline: true },
+        { name: "Age", value: interaction.fields.getTextInputValue("age") || "Not provided", inline: true },
+        { name: "Why should we choose you?", value: interaction.fields.getTextInputValue("experience") },
+        { name: "Availability", value: interaction.fields.getTextInputValue("availability") }
+      ).setTimestamp();
+    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+    await interaction.editReply("Your application for **" + role + "** has been sent to the staff team. Thank you!");
+    return;
+  }
   if (interaction.isButton() && interaction.customId === "partner:open") {
     const modal = new ModalBuilder().setCustomId("partner:application").setTitle("Altarfall Partnership Application");
     const server = new TextInputBuilder().setCustomId("server_name").setLabel("Server name").setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(true);
@@ -795,6 +828,19 @@ client.on("interactionCreate", async interaction => {
     if (interaction.commandName === "settings") {
       if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to open and change bot settings." }); return; }
       await interaction.reply({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows(), ...ephemeral }); return;
+    }
+    if (interaction.commandName === "staffapply") {
+      if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to post the staff application panel." }); return; }
+      const channel = interaction.options.getChannel("channel", true);
+      const roles = getSettings(interaction.guildId).staffApplicationRoles || [];
+      const rows = [];
+      for (let i = 0; i < roles.length; i += 5) rows.push(new ActionRowBuilder().addComponents(...roles.slice(i, i + 5).map((role, j) => new ButtonBuilder().setCustomId("staffapply:open:" + (i + j)).setLabel(role.slice(0, 80)).setStyle(ButtonStyle.Primary))));
+      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Join the Altarfall Staff Team")
+        .setDescription("Interested in helping the community? Choose the role you want to apply for below and complete the application form. Applications are sent privately to the staff review channel.")
+        .addFields({ name: "Available roles", value: roles.map(r => "• " + r).join("\n").slice(0, 1024) || "No roles configured." })
+        .setFooter({ text: "Altarfall Staff Applications" });
+      await channel.send({ embeds: [embed], components: rows });
+      await interaction.reply({ ...ephemeral, content: "Staff application panel posted in <#" + channel.id + ">." }); return;
     }
     if (interaction.commandName === "ticket" && interaction.options.getSubcommand() === "panel") {
       if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to post the ticket panel." }); return; }
