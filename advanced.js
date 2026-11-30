@@ -122,6 +122,16 @@ async function openModmail(client, user, message) {
   await user.send("Modmail is not configured on a server I can access yet. Please contact a staff member another way.").catch(()=>{});
 }
 
+async function restoreRaidLock(guild, raid) {
+  if (!raid || !raid.lockedUntil) return;
+  const channel = await guild.channels.fetch(raid.lockChannelId).catch(() => null);
+  if (channel) await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: raid.previousSend ?? null }, "Anti-raid temporary lock expired").catch(() => {});
+  raid.lockedUntil = 0;
+  await save();
+  const log = raid.logChannelId && await guild.channels.fetch(raid.logChannelId).catch(() => null);
+  if (log?.isTextBased()) await log.send("🔓 Anti-raid temporary lock expired; previous send permission restored.").catch(() => {});
+}
+
 function installAdvancedFeatures(client, baseCommands) {
   baseCommands.push(...commands);
   client.once("clientReady", async () => {
@@ -131,6 +141,12 @@ function installAdvancedFeatures(client, baseCommands) {
       await refreshStats(guild);
       const temp = conf(guild.id).tempVoice;
       if (temp) for (const channel of guild.channels.cache.values()) if (channel.type === ChannelType.GuildVoice && channel.name.startsWith("temp-") && (!temp.categoryId || channel.parentId === temp.categoryId)) ownedVoice.set(channel.id,true);
+      const raid = conf(guild.id).antiRaid;
+      if (raid?.lockedUntil) {
+        const remaining = raid.lockedUntil - Date.now();
+        if (remaining <= 0) await restoreRaidLock(guild, raid);
+        else setTimeout(() => restoreRaidLock(guild, raid).catch(console.error), remaining);
+      }
     }
   });
 
@@ -143,20 +159,15 @@ function installAdvancedFeatures(client, baseCommands) {
         const channel = await member.guild.channels.fetch(raid.lockChannelId).catch(()=>null);
         if (channel) {
           const everyone = member.guild.roles.everyone;
-          const previous = channel.permissionOverwrites.cache.get(everyone.id)?.deny.has(PermissionFlagsBits.SendMessages) || false;
-          await channel.permissionOverwrites.edit(everyone,{SendMessages:false},"Automatic anti-raid join spike protection").catch(()=>{});
-          raid.lockedUntil = now + raid.lockMinutes*60000; raid.previousDeny = previous;
+          const overwrite = channel.permissionOverwrites.cache.get(everyone.id);
+          const previousSend = overwrite?.deny.has(PermissionFlagsBits.SendMessages) ? false : overwrite?.allow.has(PermissionFlagsBits.SendMessages) ? true : null;
+          const applied = await channel.permissionOverwrites.edit(everyone,{SendMessages:false},"Automatic anti-raid join spike protection").then(()=>true).catch(()=>false);
+          if (!applied) return;
+          raid.lockedUntil = now + raid.lockMinutes*60000; raid.previousSend = previousSend;
           await save();
           const log = raid.logChannelId && await member.guild.channels.fetch(raid.logChannelId).catch(()=>null);
           if (log?.isTextBased()) await log.send("🚨 **Possible raid detected.** "+list.length+" members joined within "+raid.windowSeconds+" seconds. "+channel+" is temporarily locked.");
-          setTimeout(async()=>{
-            const ch=await member.guild.channels.fetch(raid.lockChannelId).catch(()=>null);
-            if(ch && raid.lockedUntil && raid.lockedUntil<=Date.now()){
-              await ch.permissionOverwrites.edit(everyone,{SendMessages:raid.previousDeny?false:null},"Anti-raid temporary lock expired").catch(()=>{});
-              raid.lockedUntil=0; await save();
-              if(log?.isTextBased()) await log.send("🔓 Anti-raid temporary lock expired; previous send permission restored.");
-            }
-          },raid.lockMinutes*60000);
+          setTimeout(() => restoreRaidLock(member.guild, raid).catch(console.error), raid.lockMinutes*60000);
         }
       }
     }
