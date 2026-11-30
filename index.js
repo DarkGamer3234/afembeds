@@ -61,7 +61,10 @@ const commands = [
       .addStringOption(o => o.setName("prize").setDescription("What can people win?").setMaxLength(200).setRequired(true))
       .addStringOption(o => o.setName("duration").setDescription("Examples: 10m, 2h, 1d (maximum 30d)").setRequired(true))
       .addIntegerOption(o => o.setName("winners").setDescription("Number of winners").setMinValue(1).setMaxValue(20).setRequired(true))
-      .addChannelOption(o => o.setName("channel").setDescription("Giveaway channel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)))
+      .addChannelOption(o => o.setName("channel").setDescription("Giveaway channel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+      .addRoleOption(o => o.setName("required_role").setDescription("Optional role required to enter"))
+      .addRoleOption(o => o.setName("bonus_role").setDescription("Optional role that gets extra entries"))
+      .addIntegerOption(o => o.setName("bonus_entries").setDescription("Extra entries for the bonus role").setMinValue(1).setMaxValue(5)))
     .addSubcommand(s => s.setName("end").setDescription("End a giveaway early.")
       .addStringOption(o => o.setName("message_id").setDescription("Giveaway message ID").setRequired(true)))
     .addSubcommand(s => s.setName("reroll").setDescription("Pick a new winner from an ended giveaway.")
@@ -387,7 +390,7 @@ function parseDuration(input) {
 function giveawayEmbed(g) {
   return new EmbedBuilder().setColor(0xff8c00).setTitle("🎉 " + g.prize)
     .setDescription((g.ended ? "**Giveaway ended**" : "**Press the button below to enter!**") +
-      "\n\n🏆 **Winners:** " + g.winnerCount + "\n👥 **Entries:** " + g.entries.length +
+      "\n\n🏆 **Winners:** " + g.winnerCount + "\n👥 **Entries:** " + new Set(g.entries || []).size +
       "\n⏰ **" + (g.ended ? "Ended" : "Ends") + ":** <t:" + Math.floor((g.ended ? g.endedAt : g.endsAt) / 1000) + ":R>" +
       (g.winners && g.winners.length ? "\n\n🎊 **Winner(s):** " + g.winners.map(id => "<@" + id + ">").join(", ") : ""))
     .setFooter({ text: "Altarfall Giveaways • Message ID: " + g.messageId });
@@ -416,9 +419,14 @@ async function fetchGiveawayMessage(g) {
 async function finishGiveaway(messageId) {
   const g = giveaways[messageId];
   if (!g || g.ended) throw new Error("That giveaway was not found or has already ended.");
-  const pool = [...new Set(g.entries)];
+  const pool = [...(g.entries || [])];
   const winners = [];
-  while (pool.length && winners.length < g.winnerCount) winners.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  while (pool.length && winners.length < g.winnerCount) {
+    const winner = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    if (winners.includes(winner)) continue;
+    winners.push(winner);
+    for (let i = pool.length - 1; i >= 0; i--) if (pool[i] === winner) pool.splice(i, 1);
+  }
   g.ended = true; g.endedAt = Date.now(); g.winners = winners;
   await saveGiveaways();
   if (activeTimers.has(messageId)) clearTimeout(activeTimers.get(messageId));
@@ -555,7 +563,10 @@ client.on("interactionCreate", async interaction => {
     const entered = g.entries.includes(interaction.user.id);
     if (action === "join") {
       if (entered) { await interaction.reply({ content: "You're already entered!", flags: MessageFlags.Ephemeral }); return; }
-      g.entries.push(interaction.user.id);
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      if (g.requiredRoleId && !member.roles.cache.has(g.requiredRoleId)) { await interaction.reply({ content: "You need <@&" + g.requiredRoleId + "> to enter this giveaway.", flags: MessageFlags.Ephemeral }); return; }
+      const extra = g.bonusRoleId && member.roles.cache.has(g.bonusRoleId) ? Math.max(0, Math.min(5, Number(g.bonusEntries) || 0)) : 0;
+      g.entries.push(interaction.user.id, ...Array(extra).fill(interaction.user.id));
     } else if (action === "leave") {
       if (!entered) { await interaction.reply({ content: "You haven't entered this giveaway.", flags: MessageFlags.Ephemeral }); return; }
       g.entries = g.entries.filter(id => id !== interaction.user.id);
@@ -899,8 +910,11 @@ client.on("interactionCreate", async interaction => {
         const duration = parseDuration(interaction.options.getString("duration", true));
         const winnerCount = interaction.options.getInteger("winners", true);
         const channel = interaction.options.getChannel("channel", true);
+        const requiredRole = interaction.options.getRole("required_role");
+        const bonusRole = interaction.options.getRole("bonus_role");
+        const bonusEntries = interaction.options.getInteger("bonus_entries") || 1;
         const endsAt = Date.now() + duration;
-        const draft = { prize, winnerCount, channelId: channel.id, guildId: interaction.guildId, hostId: interaction.user.id, endsAt, entries: [], ended: false, winners: [] };
+        const draft = { prize, winnerCount, channelId: channel.id, guildId: interaction.guildId, hostId: interaction.user.id, endsAt, requiredRoleId: requiredRole?.id || "", bonusRoleId: bonusRole?.id || "", bonusEntries: bonusRole ? bonusEntries : 0, entries: [], ended: false, winners: [] };
         const message = await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎉 " + prize).setDescription("**Press the button below to enter!**\n\n🏆 **Winners:** " + winnerCount + "\n👥 **Entries:** 0\n⏰ **Ends:** <t:" + Math.floor(endsAt / 1000) + ":R>").setFooter({ text: "Altarfall Giveaways" })], components: [giveawayButtons("pending", false)] });
         draft.messageId = message.id;
         await message.edit({ embeds: [giveawayEmbed(draft)], components: [giveawayButtons(message.id, false)] });
