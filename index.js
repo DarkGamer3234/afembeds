@@ -18,6 +18,11 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBit
 const DATA_FILE = path.join(__dirname, "giveaways.json");
 const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
 const WARNS_FILE = path.join(__dirname, "warnings.json");
+const XP_FILE = path.join(__dirname, "xp-data.json");
+const ARCANE_IMPORT_FILE = path.join(__dirname, "arcane-import.json");
+const XP_COOLDOWN_MS = 60_000;
+const XP_MIN_PER_MESSAGE = 15;
+const XP_MAX_PER_MESSAGE = 25;
 const OWNER_ID = process.env.OWNER_ID || "";
 const MOD_ROLE_ID = "1530946917259804682";
 const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID || "";
@@ -32,6 +37,7 @@ const activeTimers = new Map();
 let giveaways = {};
 let partnershipSubmissions = {};
 let warningRecords = {};
+let xpRecords = { members: {}, importedGuilds: {} };
 const recentMessages = new Map();
 const pendingDmJobs = new Map();
 
@@ -146,6 +152,11 @@ const commands = [
   new SlashCommandBuilder().setName("serverinfo").setDescription("Show information about this server."),
   new SlashCommandBuilder().setName("userinfo").setDescription("Show information about a server member.")
     .addUserOption(o => o.setName("user").setDescription("Member to look up")),
+
+  new SlashCommandBuilder().setName("importxp").setDescription("Import the supplied Arcane XP leaderboard (one-time, Manage Server)."),
+  new SlashCommandBuilder().setName("rank").setDescription("View your XP and level, or another member's.")
+    .addUserOption(o => o.setName("user").setDescription("Member to check")),
+  new SlashCommandBuilder().setName("leaderboard").setDescription("Show the top 10 Altarfall XP members."),
   new SlashCommandBuilder().setName("help").setDescription("Show all Altarfall bot commands.")
 ];
 
@@ -177,6 +188,62 @@ async function savePartnerships() {
   await fs.writeFile(temp, JSON.stringify(partnershipSubmissions, null, 2), "utf8");
   await fs.rename(temp, PARTNERS_FILE);
 }
+
+async function loadXpRecords() {
+  try { xpRecords = JSON.parse(await fs.readFile(XP_FILE, "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") console.error("Could not read xp-data.json:", error); xpRecords = { members: {}, importedGuilds: {} }; }
+  xpRecords.members ||= {}; xpRecords.importedGuilds ||= {};
+}
+async function saveXpRecords() {
+  const temp = XP_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(xpRecords, null, 2), "utf8");
+  await fs.rename(temp, XP_FILE);
+}
+function xpKey(guildId, userId) { return guildId + ":" + userId; }
+function getXpRecord(guildId, userId) {
+  const key = xpKey(guildId, userId);
+  if (!xpRecords.members[key]) xpRecords.members[key] = { guildId, userId, xp: 0, level: 0, progressXp: 0, messageCount: 0, lastMessageAt: 0 };
+  const record = xpRecords.members[key];
+  record.progressXp ||= 0; record.messageCount ||= 0; record.level ||= 0; record.xp ||= 0;
+  return record;
+}
+function xpNeededForNextLevel(level) { return 100 + Math.max(0, level) * 50; }
+async function importArcaneForGuild(guildId) {
+  if (xpRecords.importedGuilds[guildId]) throw new Error("Arcane XP has already been imported into this server. The import is locked to prevent duplicate XP.");
+  const parsed = JSON.parse(await fs.readFile(ARCANE_IMPORT_FILE, "utf8"));
+  if (!Array.isArray(parsed.levels) || !parsed.levels.length) throw new Error("The Arcane import file is empty or invalid.");
+  let imported = 0, kept = 0;
+  for (const entry of parsed.levels) {
+    if (!/^\d{17,20}$/.test(String(entry.userId)) || !Number.isFinite(entry.xp) || !Number.isFinite(entry.level)) continue;
+    const key = xpKey(guildId, entry.userId);
+    if (xpRecords.members[key]) { kept++; continue; }
+    xpRecords.members[key] = {
+      guildId, userId: String(entry.userId), tag: String(entry.tag || ""), avatar: String(entry.avatar || ""),
+      xp: Math.max(0, Math.floor(entry.xp)), level: Math.max(0, Math.floor(entry.level)),
+      progressXp: 0, messageCount: Math.max(0, Math.floor(entry.messageCount || 0)), lastMessageAt: 0,
+      importedFrom: "Arcane", importedAt: Date.now()
+    };
+    imported++;
+  }
+  xpRecords.importedGuilds[guildId] = { importedAt: Date.now(), imported, kept, source: "Arcane" };
+  await saveXpRecords();
+  return { imported, kept, total: imported + kept };
+}
+function makeRankEmbed(guild, user, record) {
+  const needed = xpNeededForNextLevel(record.level);
+  const progress = Math.min(record.progressXp || 0, needed);
+  const filled = Math.round((progress / needed) * 12);
+  const bar = "🟧".repeat(filled) + "⬛".repeat(12 - filled);
+  return new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 " + user.username + "'s Altarfall Rank")
+    .setThumbnail(user.displayAvatarURL({ size: 256 }))
+    .addFields(
+      { name: "Level", value: String(record.level), inline: true },
+      { name: "Total XP", value: Number(record.xp).toLocaleString("en-GB"), inline: true },
+      { name: "Messages", value: Number(record.messageCount || 0).toLocaleString("en-GB"), inline: true },
+      { name: "Next level", value: bar + "\n" + progress + " / " + needed + " new XP", inline: false }
+    ).setFooter({ text: "Altarfall XP • Imported Arcane totals are preserved" });
+}
+
 async function loadWarnings() {
   try { warningRecords = JSON.parse(await fs.readFile(WARNS_FILE, "utf8")); }
   catch (error) { if (error.code !== "ENOENT") console.error("Could not read warnings.json:", error); warningRecords = {}; }
@@ -404,6 +471,7 @@ client.once("clientReady", async () => {
   await loadPartnerships();
   await loadGuildSettings();
   await loadWarnings();
+  await loadXpRecords();
   for (const g of Object.values(giveaways)) if (!g.ended) scheduleGiveaway(g);
   for (const guild of client.guilds.cache.values()) {
     const config = getSettings(guild.id);
@@ -825,6 +893,27 @@ client.on("interactionCreate", async interaction => {
       }
     }
 
+
+    if (interaction.commandName === "importxp") {
+      if (!interaction.guild || !interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server and must run this inside Altarfall." }); return; }
+      await interaction.deferReply(ephemeral);
+      const result = await importArcaneForGuild(interaction.guildId);
+      await interaction.editReply("✅ Arcane XP import complete. Imported **" + result.imported + "** members, kept **" + result.kept + "** existing Altarfall records, total **" + result.total + "**. Run /leaderboard to see the rankings.");
+      return;
+    }
+    if (interaction.commandName === "rank") {
+      if (!interaction.guild) throw new Error("Use this command inside Altarfall.");
+      const user = interaction.options.getUser("user") || interaction.user;
+      const record = getXpRecord(interaction.guildId, user.id);
+      await interaction.reply({ embeds: [makeRankEmbed(interaction.guild, user, record)], ...ephemeral }); return;
+    }
+    if (interaction.commandName === "leaderboard") {
+      if (!interaction.guild) throw new Error("Use this command inside Altarfall.");
+      const rows = Object.values(xpRecords.members).filter(r => r.guildId === interaction.guildId).sort((a,b) => b.xp - a.xp || b.level - a.level).slice(0,10);
+      const description = rows.length ? rows.map((r,i) => "**" + (i+1) + ".** <@" + r.userId + "> — Level **" + r.level + "** · **" + Number(r.xp).toLocaleString("en-GB") + " XP**").join("\n") : "No XP records yet. Run /importxp to import the Arcane leaderboard.";
+      await interaction.reply({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 Altarfall XP Leaderboard").setDescription(description).setFooter({ text: "Top 10 members • Altarfall" })], ...ephemeral }); return;
+    }
+
     if (interaction.commandName === "settings") {
       if (!interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to open and change bot settings." }); return; }
       await interaction.reply({ embeds: [settingsEmbed(interaction.guildId)], components: settingsRows(), ...ephemeral }); return;
@@ -1089,7 +1178,7 @@ client.on("interactionCreate", async interaction => {
       const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Altarfall Bot Commands")
         .setDescription(
           "**Settings & tickets**\n/settings — Interactive bot settings panel\n/ticket panel — Post support ticket panel\n\n**Embeds & announcements**\n/embed — Create a custom embed (staff role required)\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
-          "**Community**\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n\n" +
+          "**Community & XP**\n/importxp — Import the Arcane leaderboard (one-time, Manage Server)\n/rank — View XP and level\n/leaderboard — Top 10 XP members\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n\n" +
           "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nModeration and /embed require the designated staff role. Other management commands may require Manage Server or Manage Messages."
         ).setFooter({ text: "Altarfall • Powered by Altarfall Embeds" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
@@ -1103,41 +1192,68 @@ client.on("interactionCreate", async interaction => {
 });
 
 const spamBuckets = new Map();
+const xpCooldowns = new Map();
 client.on("messageCreate", async message => {
   if (!message.guild || message.author.bot || !message.member) return;
   const config = getSettings(message.guild.id);
-  if (!config.autoModEnabled) return;
   const isStaff = message.member.permissions.has(Permissions.ManageMessages) || message.member.permissions.has(Permissions.ManageGuild);
-  if (isStaff) return;
   const content = message.content || "";
-  const normalized = " " + content.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
-  const blockedWords = [...DEFAULT_BAD_WORDS, ...(config.customBadWords || [])];
-  const hasBadWord = config.filterBadWords && blockedWords.some(word => normalized.includes(" " + word.toLowerCase().trim() + " "));
-  const invitePattern = /(?:https?:\/\/)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i;
-  const linkPattern = /https?:\/\/|www\./i;
-  const mentionCount = (content.match(/<@!?\d+>|<@&\d+>|@everyone|@here/gi) || []).length;
-  let reason = "";
-  if (hasBadWord) reason = "inappropriate language";
-  else if (config.filterInvites && invitePattern.test(content)) reason = "Discord invite links";
-  else if (config.filterLinks && linkPattern.test(content)) reason = "links";
-  else if (config.filterMentions && (mentionCount >= 5 || /@everyone|@here/i.test(content))) reason = "excessive mentions";
-  if (reason) {
-    await message.delete().catch(() => {});
-    await message.channel.send({ content: "⚠️ " + message.author + ", your message was removed by AutoMod (" + reason + ")." }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
-    return;
+
+  // AutoMod runs first so removed/filtered messages do not earn XP.
+  if (config.autoModEnabled && !isStaff) {
+    const normalized = " " + content.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+    const blockedWords = [...DEFAULT_BAD_WORDS, ...(config.customBadWords || [])];
+    const hasBadWord = config.filterBadWords && blockedWords.some(word => normalized.includes(" " + word.toLowerCase().trim() + " "));
+    const invitePattern = /(?:https?:\/\/)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i;
+    const linkPattern = /https?:\/\/|www\./i;
+    const mentionCount = (content.match(/<@!?\d+>|<@&\d+>|@everyone|@here/gi) || []).length;
+    let reason = "";
+    if (hasBadWord) reason = "inappropriate language";
+    else if (config.filterInvites && invitePattern.test(content)) reason = "Discord invite links";
+    else if (config.filterLinks && linkPattern.test(content)) reason = "links";
+    else if (config.filterMentions && (mentionCount >= 5 || /@everyone|@here/i.test(content))) reason = "excessive mentions";
+    if (reason) {
+      await message.delete().catch(() => {});
+      await message.channel.send({ content: "⚠️ " + message.author + ", your message was removed by AutoMod (" + reason + ")." }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
+      return;
+    }
+    if (config.filterSpam) {
+      const now = Date.now(); const key = message.guild.id + ":" + message.author.id;
+      const bucket = (spamBuckets.get(key) || []).filter(t => now - t < 7000); bucket.push(now); spamBuckets.set(key, bucket);
+      if (bucket.length >= AUTOMOD_SPAM_LIMIT) {
+        const messages = await message.channel.messages.fetch({ limit: 10 }).catch(() => null);
+        if (messages) { const own = messages.filter(m => m.author.id === message.author.id); if (own.size >= AUTOMOD_SPAM_LIMIT) await message.channel.bulkDelete(own, true).catch(() => {}); }
+        await message.member.timeout(5 * 60 * 1000, "AutoMod: message spam").catch(() => {});
+        await message.channel.send({ content: "🚨 " + message.author + " was timed out for 5 minutes for spamming.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
+        spamBuckets.delete(key);
+        return;
+      }
+    }
   }
-  if (!config.filterSpam) return;
-  const now = Date.now(); const key = message.guild.id + ":" + message.author.id;
-  const bucket = (spamBuckets.get(key) || []).filter(t => now - t < 7000); bucket.push(now); spamBuckets.set(key, bucket);
-  if (bucket.length >= AUTOMOD_SPAM_LIMIT) {
-    const messages = await message.channel.messages.fetch({ limit: 10 }).catch(() => null);
-    if (messages) { const own = messages.filter(m => m.author.id === message.author.id); if (own.size >= AUTOMOD_SPAM_LIMIT) await message.channel.bulkDelete(own, true).catch(() => {}); }
-    await message.member.timeout(5 * 60 * 1000, "AutoMod: message spam").catch(() => {});
-    await message.channel.send({ content: "🚨 " + message.author + " was timed out for 5 minutes for spamming.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
-    spamBuckets.delete(key);
+
+  // Award XP after moderation checks. One reward per member every 60 seconds.
+  const cooldownKey = message.guild.id + ":" + message.author.id;
+  const now = Date.now();
+  const lastAward = xpCooldowns.get(cooldownKey) || 0;
+  if (now - lastAward < XP_COOLDOWN_MS) return;
+  xpCooldowns.set(cooldownKey, now);
+  const record = getXpRecord(message.guild.id, message.author.id);
+  const gained = Math.floor(Math.random() * (XP_MAX_PER_MESSAGE - XP_MIN_PER_MESSAGE + 1)) + XP_MIN_PER_MESSAGE;
+  record.xp += gained;
+  record.progressXp = (record.progressXp || 0) + gained;
+  record.messageCount = (record.messageCount || 0) + 1;
+  record.lastMessageAt = now;
+  let levelsGained = 0;
+  while (record.progressXp >= xpNeededForNextLevel(record.level)) {
+    record.progressXp -= xpNeededForNextLevel(record.level);
+    record.level++;
+    levelsGained++;
+  }
+  await saveXpRecords().catch(error => console.error("Could not save XP records:", error));
+  if (levelsGained) {
+    await message.channel.send({ content: "🎉 " + message.author + " reached **Level " + record.level + "**! Keep chatting to earn more XP.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
   }
 });
-
 client.on("guildMemberRemove", async member => {
   const leaving = Object.values(ticketRecords).filter(t => t.guildId === member.guild.id && t.userId === member.id && !t.closed);
   for (const record of leaving) {
