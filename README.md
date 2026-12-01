@@ -217,3 +217,12 @@ Bulk messages are sent sequentially with a delay; members with closed DMs are co
 - The command is restricted to the Discord user ID configured in the `OWNER_ID` environment variable.
 - The description here is shown inside the bot's profile command response; Discord's actual bot/application description must be edited in the Discord Developer Portal.
 - Settings are saved in `bot-profile.json` and restored when the bot restarts.
+
+
+### AFK mode and sticky messages
+
+- `/afk set reason:<reason>` marks you as AFK. If someone mentions you, Rux replies with your AFK reason. Your AFK status is automatically cleared when you send a message; use `/afk clear` to clear it manually.
+- AFK statuses are held in memory and will reset when the bot restarts.
+- Staff with Manage Messages can use `/sticky set channel:#channel message:<text>` to create or replace a sticky message. Rux reposts it after members send new messages in that channel.
+- Use `/sticky remove channel:#channel` to remove the sticky message. Sticky configuration is saved in `advanced-data.json`.
+- Rux needs View Channel, Send Messages, Read Message History and Manage Messages in sticky channels to reliably remove and repost the previous sticky.
