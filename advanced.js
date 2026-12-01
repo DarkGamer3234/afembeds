@@ -10,6 +10,7 @@ let store = { guilds: {}, modmail: {} };
 const raidJoins = new Map();
 const ownedVoice = new Map();
 const statsTimers = new Map();
+const afkUsers = new Map();
 
 async function load() {
   try { store = JSON.parse(await fs.readFile(FILE, "utf8")); }
@@ -23,7 +24,7 @@ async function save() {
 }
 function conf(id) {
   return store.guilds[id] ||= {
-    antiRaid: null, customCommands: {}, responders: [], mentionReply: "Hi! I’m Altarfall’s bot. Need help? Use /help to see what I can do.",
+    antiRaid: null, customCommands: {}, responders: [], stickyMessages: {}, mentionReply: "Hi! I’m Altarfall’s bot. Need help? Use /help to see what I can do.",
     tempVoice: null, statsCategoryId: "", modmailCategoryId: "", modmailStaffRoleId: ""
   };
 }
@@ -35,6 +36,17 @@ function channelOption(o, name, description, types) {
   return o.setName(name).setDescription(description).addChannelTypes(...types);
 }
 const commands = [
+  new SlashCommandBuilder().setName("afk").setDescription("Set or clear your AFK status.")
+    .addSubcommand(s => s.setName("set").setDescription("Tell the server you are AFK.")
+      .addStringOption(o => o.setName("reason").setDescription("Why you are AFK").setMaxLength(180).setRequired(false)))
+    .addSubcommand(s => s.setName("clear").setDescription("Clear your AFK status.")),
+  new SlashCommandBuilder().setName("sticky").setDescription("Manage a sticky message in a channel.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageMessages)
+    .addSubcommand(s => s.setName("set").setDescription("Set or replace a channel's sticky message.")
+      .addChannelOption(o => channelOption(o,"channel","Text channel",[ChannelType.GuildText]).setRequired(true))
+      .addStringOption(o => o.setName("message").setDescription("Sticky message text").setMaxLength(1800).setRequired(true)))
+    .addSubcommand(s => s.setName("remove").setDescription("Remove a channel's sticky message.")
+      .addChannelOption(o => channelOption(o,"channel","Text channel",[ChannelType.GuildText]).setRequired(true))),
   new SlashCommandBuilder().setName("antiraid").setDescription("Configure join-spike protection.")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
     .addSubcommand(s => s.setName("setup").setDescription("Lock a channel temporarily if too many members join.")
@@ -203,6 +215,25 @@ function installAdvancedFeatures(client, baseCommands) {
       return;
     }
     const c=conf(message.guild.id), content=message.content.trim();
+    const afkKey=(guildId,userId)=>guildId+":"+userId;
+    const ownAfk=afkUsers.get(afkKey(message.guild.id,message.author.id));
+    if (ownAfk) {
+      afkUsers.delete(afkKey(message.guild.id,message.author.id));
+      await message.reply({content:"Welcome back! I've removed your AFK status.",allowedMentions:{parse:[]}}).catch(()=>{});
+    } else if (content) {
+      const mentioned=[...message.mentions.users.values()].filter(u=>!u.bot && afkUsers.has(afkKey(message.guild.id,u.id)));
+      for (const user of mentioned.slice(0,5)) {
+        const data=afkUsers.get(afkKey(message.guild.id,user.id));
+        await message.reply({content:"**"+user.username+"** is AFK"+(data.reason?" — "+data.reason:"")+".",allowedMentions:{parse:[]}}).catch(()=>{});
+      }
+    }
+    const sticky=c.stickyMessages?.[message.channel.id];
+    if (sticky && content) {
+      const previous=sticky.messageId ? await message.channel.messages.fetch(sticky.messageId).catch(()=>null) : null;
+      if (previous) await previous.delete().catch(()=>{});
+      const posted=await message.channel.send({content:sticky.content,allowedMentions:{parse:[]} }).catch(()=>null);
+      if(posted){sticky.messageId=posted.id;await save();}
+    }
     if(!content) return;
     if (client.user && message.mentions.has(client.user.id) && c.mentionReply) {
       await message.reply({content:c.mentionReply,allowedMentions:{parse:[]}}).catch(()=>{});
@@ -228,6 +259,33 @@ function installAdvancedFeatures(client, baseCommands) {
       }
       if(!interaction.isChatInputCommand()) return;
       const name=interaction.commandName, sub=interaction.options.getSubcommand(false), c=conf(interaction.guildId);
+      if(name==="afk") {
+        const key=interaction.guildId+":"+interaction.user.id;
+        if(sub==="clear") {
+          if(!afkUsers.has(key)) return interaction.reply({content:"You are not marked as AFK.",flags:MessageFlags.Ephemeral});
+          afkUsers.delete(key);
+          return interaction.reply({content:"Your AFK status has been cleared."});
+        }
+        const reason=interaction.options.getString("reason")||"AFK";
+        afkUsers.set(key,{reason,at:Date.now()});
+        return interaction.reply({content:"You are now marked as AFK: **"+reason+"**",allowedMentions:{parse:[]}});
+      }
+      if(name==="sticky") {
+        const channel=interaction.options.getChannel("channel",true);
+        c.stickyMessages ||= {};
+        if(sub==="remove") {
+          const old=c.stickyMessages[channel.id];
+          if(old?.messageId) {const msg=await channel.messages.fetch(old.messageId).catch(()=>null);if(msg) await msg.delete().catch(()=>{});}
+          delete c.stickyMessages[channel.id];await save();
+          return interaction.reply({content:"Sticky message removed from "+channel+".",flags:MessageFlags.Ephemeral});
+        }
+        const content=interaction.options.getString("message",true);
+        const old=c.stickyMessages[channel.id];
+        if(old?.messageId) {const msg=await channel.messages.fetch(old.messageId).catch(()=>null);if(msg) await msg.delete().catch(()=>{});}
+        const posted=await channel.send({content,allowedMentions:{parse:[]}});
+        c.stickyMessages[channel.id]={content,messageId:posted.id};await save();
+        return interaction.reply({content:"Sticky message set in "+channel+". It will be reposted after members chat.",flags:MessageFlags.Ephemeral});
+      }
       if(name==="antiraid") {
         if(sub==="disable"){c.antiRaid=null;await save();return interaction.reply({content:"Anti-raid protection disabled.",flags:MessageFlags.Ephemeral});}
         const lock=interaction.options.getChannel("lock_channel",true),log=interaction.options.getChannel("log_channel");
