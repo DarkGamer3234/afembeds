@@ -304,7 +304,7 @@ async function saveGuildSettings() {
 }
 function getSettings(guildId) {
   const defaults = {
-    partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
+    partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerAnnouncementChannelId: "", partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
     staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "", supportCategoryId: "", partnerCategoryId: "",
     staffApplicationRoles: ["Moderator", "Helper", "Trial Moderator"], staffApplicationChannelId: "",
     levelUpAnnouncements: true, levelUpChannelId: "",
