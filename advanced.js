@@ -192,14 +192,42 @@ function installAdvancedFeatures(client, baseCommands) {
   });
   client.on("guildMemberRemove", member => refreshStats(member.guild));
   client.on("voiceStateUpdate", async (oldState,newState) => {
-    const guild=newState.guild,c=conf(guild.id), temp=c.tempVoice;
-    if (temp && newState.channelId===temp.lobbyChannelId && oldState.channelId!==newState.channelId) {
-      const category=temp.categoryId ? await guild.channels.fetch(temp.categoryId).catch(()=>null) : null;
-      const room=await guild.channels.create({name:("temp-"+newState.member.displayName).slice(0,95),type:ChannelType.GuildVoice,parent:category?.id,permissionOverwrites:[{id:newState.member.id,allow:[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers]}]}).catch(()=>null);
-      if(room){ownedVoice.set(room.id,true);await newState.setChannel(room).catch(()=>{});}
+    const guild=newState.guild,c=conf(guild.id),temp=c.tempVoice;
+    if(temp && newState.channelId===temp.lobbyChannelId && oldState.channelId!==newState.channelId && newState.member) {
+      let room=null;
+      try {
+        const member=newState.member;
+        const botMember=guild.members.me || await guild.members.fetchMe();
+        const needed=[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers,PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
+        if(!botMember.permissions.has(needed)) throw new Error("Rux needs Manage Channels, Move Members, View Channel and Connect permissions for temporary voice rooms.");
+        let category=null;
+        if(temp.categoryId) {
+          category=await guild.channels.fetch(temp.categoryId);
+          if(!category || category.type!==ChannelType.GuildCategory) throw new Error("The configured temporary voice category no longer exists.");
+        }
+        const safeName=String(member.displayName||member.user.username).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,85)||"member";
+        room=await guild.channels.create({
+          name:"temp-"+safeName,type:ChannelType.GuildVoice,
+          ...(category?{parent:category.id}:{}),
+          permissionOverwrites:[
+            {id:guild.roles.everyone.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect]},
+            {id:member.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers]}
+          ],
+          reason:"Temporary voice room created for "+member.user.tag
+        });
+        ownedVoice.set(room.id,true);
+        if(member.voice.channelId===temp.lobbyChannelId) await member.voice.setChannel(room,"Move member into their temporary voice room");
+        else if(room.members.size===0){ownedVoice.delete(room.id);await room.delete("Creator left the lobby before the room was ready");}
+      } catch(error) {
+        if(room && room.members.size===0) await room.delete("Temporary voice room setup failed").catch(()=>{});
+        console.error("[TempVoice] Could not create or move member into a temporary voice room:",error);
+      }
     }
     const old=oldState.channel;
-    if(old && ownedVoice.has(old.id) && old.members.size===0){ownedVoice.delete(old.id);await old.delete("Temporary voice channel is empty").catch(()=>{});}
+    if(old && ownedVoice.has(old.id) && old.members.size===0) {
+      ownedVoice.delete(old.id);
+      await old.delete("Temporary voice channel is empty").catch(error=>console.error("[TempVoice] Could not delete empty room:",error));
+    }
   });
 
   client.on("messageCreate", async message => {
@@ -312,6 +340,10 @@ function installAdvancedFeatures(client, baseCommands) {
       if(name==="tempvoice") {
         if(sub==="disable"){c.tempVoice=null;await save();return interaction.reply({content:"Temporary voice channels disabled.",flags:MessageFlags.Ephemeral});}
         const lobby=interaction.options.getChannel("lobby",true),category=interaction.options.getChannel("category");
+        const botMember=interaction.guild.members.me || await interaction.guild.members.fetchMe();
+        const needed=[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers,PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
+        if(!botMember.permissions.has(needed)) return interaction.reply({content:"Rux needs **Manage Channels**, **Move Members**, **View Channel** and **Connect** permissions before temporary voice rooms can work.",flags:MessageFlags.Ephemeral});
+        if(category && category.type!==ChannelType.GuildCategory) return interaction.reply({content:"Choose a valid category channel.",flags:MessageFlags.Ephemeral});
         c.tempVoice={lobbyChannelId:lobby.id,categoryId:category?.id||""};await save();
         return interaction.reply({content:"Temporary voice channels enabled. Members joining "+lobby+" will receive their own room.",flags:MessageFlags.Ephemeral});
       }
