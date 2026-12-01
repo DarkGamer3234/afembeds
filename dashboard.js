@@ -15,11 +15,25 @@ const PAGE = String.raw`<!doctype html>
 <style>
 :root{color-scheme:dark;--bg:#101116;--surface:#181a21;--surface2:#20232c;--line:#303440;--orange:#ff9417;--orange2:#ffb04d;--text:#f5f5f7;--muted:#a3a8b4;--green:#6bd49b;--red:#ff7777}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}button,input,textarea,select{font:inherit}button{border:0;border-radius:9px;padding:11px 15px;background:var(--orange);color:#171717;font-weight:750;cursor:pointer;transition:.15s}button:hover{filter:brightness(1.08);transform:translateY(-1px)}button:disabled{opacity:.5;cursor:not-allowed;transform:none}.secondary{background:#303541;color:var(--text)}.danger{background:#6d3036;color:#fff}.quiet{background:transparent;border:1px solid var(--line);color:var(--text)}header{height:68px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:#14161c;position:sticky;top:0;z-index:5}.brand{display:flex;align-items:center;gap:12px;font-size:16px;font-weight:850;letter-spacing:.2px}.brandmark{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#ffb34d,#f47700);display:grid;place-items:center;color:#171717;font-size:20px}.topright{display:flex;align-items:center;gap:12px}.pill{border:1px solid var(--line);background:var(--surface2);border-radius:99px;padding:7px 11px;color:var(--muted);font-size:12px}.layout{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:calc(100vh - 68px)}aside{border-right:1px solid var(--line);padding:22px 14px;background:#14161c}.navlabel{font-size:10px;text-transform:uppercase;letter-spacing:1.4px;color:#737987;font-weight:800;padding:12px 12px 8px}.navbtn{width:100%;display:flex;gap:12px;align-items:center;text-align:left;background:transparent;color:#c4c8d1;padding:11px 12px;margin:2px 0;font-weight:600;border:1px solid transparent}.navbtn .ico{width:20px;text-align:center;font-size:16px}.navbtn.active{background:#332516;border-color:#63401d;color:#ffb14c}.navbtn:hover{transform:none;background:#232630}.asidefoot{margin:28px 10px 0;padding-top:16px;border-top:1px solid var(--line);color:#777e8c;font-size:11px;line-height:1.6}main{width:100%;max-width:1450px;margin:0 auto;padding:30px clamp(18px,3vw,42px) 60px}.pagehead{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:22px}.eyebrow{color:var(--orange2);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px}.pagehead h1{font-size:27px;letter-spacing:-.7px;margin:5px 0 7px}.sub{color:var(--muted);margin:0;line-height:1.55}.view{display:none}.view.active{display:block}.card{background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:20px;min-width:0}.card h2{font-size:15px;margin:0 0 16px}.card h3{font-size:13px;margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}.stat{background:linear-gradient(145deg,#20232b,#181a20);border:1px solid var(--line);border-radius:14px;padding:17px}.stat small{color:var(--muted)}.stat strong{display:block;font-size:23px;margin-top:7px}.field{margin:12px 0}.field label{display:block;color:#b5bac5;font-size:12px;margin-bottom:7px;font-weight:650}input,textarea,select{width:100%;border:1px solid #3a3f4b;border-radius:9px;background:#111319;color:var(--text);padding:11px 12px;outline:none}input:focus,textarea:focus,select:focus{border-color:var(--orange);box-shadow:0 0 0 3px #ff94171c}textarea{min-height:150px;resize:vertical;font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;line-height:1.55}textarea.short{min-height:90px}button.full{width:100%;margin-top:8px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.muted{color:var(--muted)}.hint{font-size:11px;color:#858b98;line-height:1.5}.divider{border:0;border-top:1px solid var(--line);margin:18px 0}#notice{position:fixed;bottom:18px;right:18px;z-index:10;max-width:min(440px,calc(100vw - 36px));background:#242832;border:1px solid #444b59;border-radius:12px;padding:13px 16px;box-shadow:0 12px 40px #0008;display:none;white-space:pre-wrap}#notice.show{display:block}.statusdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:7px}.listbox{background:#111319;border:1px solid var(--line);border-radius:10px;padding:12px;min-height:55px;white-space:pre-wrap;line-height:1.6;color:#c5cad3;max-height:260px;overflow:auto}.actionbar{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}.actionbar button{margin:0}.loginwrap{max-width:460px;margin:8vh auto;padding:20px}.loginbox{padding:30px}.loginbox h1{font-size:24px;margin:5px 0 8px}.loginlogo{width:48px;height:48px;font-size:26px;margin-bottom:20px}.chatbox{height:330px;overflow:auto;background:#111319;border:1px solid var(--line);border-radius:10px;padding:13px}.chatmsg{padding:9px 2px;border-bottom:1px solid #292d36}.chatmsg strong{color:#ffb14c}.chatmsg small{float:right;color:#858b98}.hidden{display:none!important}@media(max-width:850px){.layout{grid-template-columns:1fr}aside{position:sticky;top:68px;z-index:4;border-right:0;border-bottom:1px solid var(--line);padding:8px;display:flex;overflow-x:auto;gap:4px}.navlabel,.asidefoot{display:none}.navbtn{width:auto;white-space:nowrap;padding:9px 12px}.navbtn .ico{display:none}main{padding-top:22px}}@media(max-width:620px){header{padding:0 14px}.brand span:last-child{font-size:14px}.pill{display:none}.grid,.stats{grid-template-columns:1fr}.pagehead{display:block}.pagehead h1{font-size:23px}.card{padding:16px}.loginbox{padding:22px}}
+
+.portalwrap{max-width:1120px;margin:28px auto;padding:0 18px 50px}.portalhead{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:20px}.portalgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.portalitem{padding:13px 0;border-bottom:1px solid var(--line)}.portalitem:last-child{border:0}.rolechip{display:inline-block;padding:6px 9px;border-radius:7px;background:#302719;color:#ffb14c;margin:4px 4px 0 0;font-size:12px}.portalempty{color:var(--muted);padding:15px 0}.portalann{white-space:pre-wrap;line-height:1.5;margin-top:6px;color:#d7d9df}.supportpanel{border:1px solid #68451f;background:#211a13;border-radius:12px;padding:15px;margin-top:14px}@media(max-width:700px){.portalgrid{grid-template-columns:1fr}.portalhead{align-items:flex-start;flex-direction:column}}
 </style>
 </head>
 <body>
 <header><div class="brand"><div class="brandmark">✦</div><span>ALTARFALL <span style="color:#ffad42">CONTROL CENTRE</span></span></div><div class="topright"><span class="pill" id="topStatus">Connecting…</span><button class="quiet hidden" id="logout" onclick="logout()">Log out</button></div></header>
-<section id="login" class="loginwrap"><div class="card loginbox"><div class="brandmark loginlogo">✦</div><div class="eyebrow">Owner access</div><h1>Welcome back.</h1><p class="sub">Sign in to manage your Altarfall Discord server and bot.</p><div class="field"><label>Username</label><input id="username" autocomplete="username"></div><div class="field"><label>Password</label><input id="password" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"></div><button class="full" onclick="login()">Sign in to dashboard</button><p id="loginNotice" class="hint"></p><hr class="divider"><h3>Community chat</h3><p class="hint">Verify with Discord to chat on the Altarfall website without opening Discord.</p><a href="/auth/discord" style="color:#ffb14c;font-weight:700">Continue with Discord →</a></div></section>
+<section id="login" class="loginwrap"><div class="card loginbox"><div class="brandmark loginlogo">✦</div><div class="eyebrow">Owner access</div><h1>Welcome back.</h1><p class="sub">Sign in to manage your Altarfall Discord server and bot.</p><div class="field"><label>Username</label><input id="username" autocomplete="username"></div><div class="field"><label>Password</label><input id="password" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"></div><button class="full" onclick="login()">Sign in to dashboard</button><p id="loginNotice" class="hint"></p><hr class="divider"><h3>Community chat</h3><p class="hint">Sign in with Discord to view announcements, your roles, giveaways and support tickets, and contact staff.</p><a href="/auth/discord" style="color:#ffb14c;font-weight:700">Open member area with Discord →</a></div></section>
+<section id="memberPortal" class="portalwrap hidden">
+<div class="portalhead"><div><div class="eyebrow">Altarfall community</div><h1 style="margin:5px 0">Member area</h1><p id="portalIdentity" class="sub">Loading your server profile…</p></div><button class="secondary" onclick="memberLogout()">Sign out</button></div>
+<div class="portalgrid">
+<div class="card"><h2>📢 Latest announcements</h2><div id="portalAnnouncements" class="muted">Loading announcements…</div></div>
+<div class="card"><h2>🏷️ Your server roles</h2><div id="portalRoles" class="muted">Loading roles…</div></div>
+<div class="card"><h2>🎉 Giveaways you've entered</h2><div id="portalGiveaways" class="muted">Loading giveaways…</div></div>
+<div class="card"><h2>🎫 Your support tickets</h2><div id="portalTickets" class="muted">Loading tickets…</div><button class="secondary" onclick="loadMemberPortal()">Refresh</button></div>
+</div>
+<div class="card" style="margin-top:16px"><h2>💬 Support centre</h2><p class="sub">Need help? Send a message to the Altarfall staff team and we'll open a private support ticket for you.</p>
+<div class="supportpanel"><div class="field"><label>What do you need help with?</label><input id="supportSubject" maxlength="100" placeholder="e.g. I need help with my account"></div><div class="field"><label>Message</label><textarea id="supportMessage" class="short" maxlength="1800" placeholder="Explain what happened and how we can help…"></textarea></div><button onclick="openWebsiteTicket()">Open support ticket</button><p class="hint" id="supportNotice"></p></div></div>
+<div class="card" style="margin-top:16px"><h2>Community chat</h2><div id="chatIdentity" class="muted"></div><div id="chatMessages" class="chatbox"></div><div class="field"><label>Message</label><textarea id="chatInput" class="short" maxlength="1200"></textarea></div><button onclick="sendChat()">Send message</button></div>
+</section>
 <section id="communityChat" class="loginwrap hidden"><div class="card"><h2>Altarfall community chat</h2><p id="chatIdentity" class="muted"></p><div id="chatMessages" class="chatbox"></div><div class="field"><label>Message</label><textarea id="chatInput" class="short" maxlength="1200"></textarea></div><button onclick="sendChat()">Send message</button><button class="secondary" onclick="chatLogout()">Sign out of chat</button></div></section>
 <div id="app" class="layout hidden">
 <aside>
@@ -79,11 +93,21 @@ async function createDashboardAccount(){try{const permissions={embeds:$('permEmb
 async function loadDashboardAccounts(){try{const d=await api('/api/accounts');$('dashboardAccounts').innerHTML=d.accounts.map(a=>'<div style="padding:9px 0;border-bottom:1px solid #303440"><strong>'+esc(a.username)+'</strong><div class="hint">'+esc(a.permissions.join(', ')||'No permissions')+'</div><button class="danger" style="margin-top:7px;padding:7px 10px" onclick="deleteDashboardAccount(\''+esc(a.username)+'\')">Delete account</button></div>').join('')||'No staff accounts created yet.'}catch(e){$('dashboardAccounts').textContent=e.message}}
 async function deleteDashboardAccount(username){if(!confirm('Delete dashboard account '+username+'? Their current sessions will be invalidated.'))return;try{const d=await api('/api/accounts/delete',{method:'POST',body:JSON.stringify({username})});note(d.message);await loadDashboardAccounts()}catch(e){note(e.message)}}
 let chatPoll=null;
+async function initPortal(){try{const me=await api('/api/chat/me');$('login').classList.add('hidden');$('memberPortal').classList.remove('hidden');$('chatIdentity').textContent='Signed in as '+me.username+' • Discord verified';await loadMemberPortal();await refreshChat();chatPoll=setInterval(()=>{refreshChat().catch(()=>{})},7000)}catch(e){$('loginNotice').textContent=e.message}}
+async function loadMemberPortal(){try{const d=await api('/api/member/portal');$('portalIdentity').textContent=d.username+' • '+d.guildName;
+$('portalRoles').innerHTML=d.roles.map(r=>'<span class="rolechip" style="border:1px solid '+(r.color&&r.color!=='#000000'?r.color:'#454955')+'">'+esc(r.name)+'</span>').join('')||'<div class="portalempty">You have no additional roles.</div>';
+$('portalAnnouncements').innerHTML=d.announcements.map(a=>'<div class="portalitem"><div class="hint">#'+esc(a.channel)+' • '+esc(new Date(a.time).toLocaleString())+'</div><strong>'+esc(a.title||'Announcement')+'</strong><div class="portalann">'+esc(a.content).slice(0,1600)+'</div>'+(a.url?'<a href="'+esc(a.url)+'" target="_blank" rel="noopener" style="color:#ffb14c">Open in Discord ↗</a>':'')+'</div>').join('')||'<div class="portalempty">No recent announcements were found.</div>';
+$('portalGiveaways').innerHTML=d.giveaways.map(g=>'<div class="portalitem"><strong>'+esc(g.prize||'Giveaway')+'</strong><div class="hint">'+(g.ended?(g.winners?'You won!':'Ended'):'Entered • Ends '+(g.endsAt?new Date(g.endsAt).toLocaleString():'soon'))+'</div></div>').join('')||'<div class="portalempty">You have not entered any giveaways yet.</div>';
+$('portalTickets').innerHTML=d.tickets.map(t=>'<div class="portalitem"><strong>'+esc(t.channelName)+'</strong><div class="hint">'+(t.closed?'Closed':'Open')+'</div></div>').join('')||'<div class="portalempty">You have no support tickets yet.</div>';
+}catch(e){$('portalIdentity').textContent=e.message}}
+async function openWebsiteTicket(){try{$('supportNotice').textContent='Opening your ticket…';const d=await api('/api/member/support',{method:'POST',body:JSON.stringify({subject:$('supportSubject').value.trim(),message:$('supportMessage').value.trim()})});$('supportNotice').textContent=d.message;$('supportSubject').value='';$('supportMessage').value='';await loadMemberPortal()}catch(e){$('supportNotice').textContent=e.message}}
+async function memberLogout(){await chatLogout()}
+
 async function initChat(){try{const me=await api('/api/chat/me');$('login').classList.add('hidden');$('communityChat').classList.remove('hidden');$('chatIdentity').textContent='Signed in as '+me.username+' • Verified Discord member';await refreshChat();chatPoll=setInterval(()=>refreshChat().catch(()=>{}),5000)}catch(e){}}
 async function refreshChat(){const d=await api('/api/chat/messages');$('chatMessages').innerHTML=d.messages.map(m=>'<div class="chatmsg"><strong>'+esc(m.author)+'</strong><small>'+esc(m.time)+'</small><div>'+esc(m.content)+'</div></div>').join('')||'<span class="muted">No messages yet.</span>';$('chatMessages').scrollTop=$('chatMessages').scrollHeight}
 async function sendChat(){try{const content=$('chatInput').value.trim();if(!content)return;await api('/api/chat/messages',{method:'POST',body:JSON.stringify({content})});$('chatInput').value='';await refreshChat()}catch(e){alert(e.message)}}
 async function chatLogout(){await api('/api/chat/logout',{method:'POST',body:'{}'}).catch(()=>{});if(chatPoll)clearInterval(chatPoll);$('communityChat').classList.add('hidden');$('login').classList.remove('hidden')}
-if(new URLSearchParams(location.search).get('chat')==='1')initChat();
+if(new URLSearchParams(location.search).get('portal')==='1'||new URLSearchParams(location.search).get('chat')==='1')initPortal();
 (async()=>{try{await showApp()}catch(e){if(e.message!=='Authentication required')$('loginNotice').textContent=e.message}})();
 </script></body></html>`;
 
@@ -199,8 +223,67 @@ function startDashboard(client, validatePayload) {
       const user=await userResponse.json();if(!userResponse.ok||!user.id)throw new Error("Could not read your Discord account.");
       if(!memberResponse.ok)throw new Error("You must join the Altarfall Discord server before using website chat.");
       req.session.discordChatUser={id:user.id,username:user.global_name||user.username,avatar:user.avatar?("https://cdn.discordapp.com/avatars/"+user.id+"/"+user.avatar+".png?size=64"):null};
-      req.session.save(err=>{if(err)return res.status(500).send("Could not save your sign-in session.");res.redirect("/?chat=1");});
+      req.session.save(err=>{if(err)return res.status(500).send("Could not save your sign-in session.");res.redirect("/?portal=1");});
     }catch(e){res.status(400).send("Discord sign-in failed: "+String(e.message||e));}
+  });
+  app.get("/api/member/portal",async(req,res)=>{
+    try{
+      const user=req.session.discordChatUser;
+      if(!user)return res.status(401).json({error:"Sign in with Discord first."});
+      const guild=await client.guilds.fetch(chatGuildId);
+      const member=await guild.members.fetch(user.id).catch(()=>null);
+      if(!member)return res.status(403).json({error:"You must be a member of the Altarfall Discord server."});
+      const channels=await guild.channels.fetch();
+      const announcementChannels=[...channels.values()].filter(ch=>ch&&ch.isTextBased()&&(ch.type===5||/announcements?|news/i.test(ch.name||""))).slice(0,8);
+      const announcements=[];
+      for(const ch of announcementChannels){
+        const messages=await ch.messages.fetch({limit:8}).catch(()=>null);
+        if(!messages)continue;
+        for(const m of messages.values()){
+          if(m.author.bot||m.content||m.embeds.length)announcements.push({channel:ch.name,title:m.embeds[0]?.title||"",content:m.embeds[0]?.description||m.content||"",time:m.createdAt.toISOString(),url:m.url});
+        }
+      }
+      announcements.sort((a,b)=>new Date(b.time)-new Date(a.time));
+      const roles=[...member.roles.cache.values()].filter(r=>r.id!==guild.id).sort((a,b)=>b.position-a.position).map(r=>({name:r.name,color:r.hexColor}));
+      const giveaways=Object.values(client.dashboardGiveaways?client.dashboardGiveaways():{}).filter(g=>g.guildId===guild.id&&(g.entries||[]).includes(user.id)).map(g=>({prize:g.prize,ended:!!g.ended,endsAt:g.endsAt,winners:(g.winners||[]).includes(user.id),channelId:g.channelId,messageId:g.messageId}));
+      const tickets=[];
+      for(const t of Object.values(client.dashboardTickets?client.dashboardTickets():{})){
+        if(t.guildId!==guild.id||t.userId!==user.id)continue;
+        const ch=await client.channels.fetch(t.channelId).catch(()=>null);
+        tickets.push({channelName:ch?.name||"Ticket",channelId:t.channelId,closed:!!t.closed,createdAt:t.createdAt||null});
+      }
+      res.json({username:user.username,avatar:user.avatar,guildName:guild.name,roles,announcements:announcements.slice(0,20),giveaways,tickets});
+    }catch(e){res.status(400).json({error:e.message||"Could not load your member area."});}
+  });
+  app.post("/api/member/support",async(req,res)=>{
+    try{
+      const user=req.session.discordChatUser;
+      if(!user)return res.status(401).json({error:"Sign in with Discord first."});
+      const subject=String(req.body?.subject||"").trim(),message=String(req.body?.message||"").trim();
+      if(!subject||subject.length>100||!message||message.length>1800)throw new Error("Add a subject and a message (maximum 1,800 characters).");
+      const guild=await client.guilds.fetch(chatGuildId);
+      const member=await guild.members.fetch(user.id).catch(()=>null);
+      if(!member)throw new Error("You must be a member of the Altarfall Discord server.");
+      const config=client.dashboardGetSettings?client.dashboardGetSettings(guild.id):{};
+      if(config.ticketsEnabled===false)throw new Error("Support tickets are currently disabled. Please contact staff in Discord.");
+      const existing=Object.values(client.dashboardTickets?client.dashboardTickets():{}).find(t=>t.guildId===guild.id&&t.userId===user.id&&!t.closed);
+      if(existing)throw new Error("You already have an open ticket: #"+existing.channelId+". Check the Your support tickets section.");
+      const safe=String(member.user.username||"member").toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,30)||"member";
+      const overwrites=[
+        {id:guild.roles.everyone.id,deny:["ViewChannel"]},
+        {id:user.id,allow:["ViewChannel","SendMessages","ReadMessageHistory","AttachFiles","EmbedLinks"]},
+        {id:client.user.id,allow:["ViewChannel","SendMessages","ReadMessageHistory","ManageChannels"]}
+      ];
+      const staffRoleId=config.staffRoleId;
+      if(staffRoleId&&guild.roles.cache.has(staffRoleId))overwrites.push({id:staffRoleId,allow:["ViewChannel","SendMessages","ReadMessageHistory","ManageMessages"]});
+      const ticket=await guild.channels.create({name:"ticket-"+safe,type:0,parent:config.supportCategoryId||undefined,topic:"Website support ticket opened by "+member.user.tag+" ("+user.id+")",permissionOverwrites:overwrites});
+      const recordId="web-"+Date.now()+"-"+user.id;
+      client.dashboardTickets()[recordId]={guildId:guild.id,userId:user.id,channelId:ticket.id,closed:false,createdAt:Date.now(),source:"website"};
+      if(client.dashboardSaveSettings)await client.dashboardSaveSettings();
+      const ping=staffRoleId&&guild.roles.cache.has(staffRoleId)?" <@&"+staffRoleId+">":"";
+      await ticket.send({content:"<@"+user.id+">"+ping,embeds:[{color:0xff9417,title:"Website support request: "+subject,description:message,footer:{text:"Opened from the Altarfall website"}}],allowedMentions:{users:[user.id],roles:staffRoleId?[staffRoleId]:[]}});
+      res.json({ok:true,message:"Your support ticket has been opened: #"+ticket.name});
+    }catch(e){res.status(400).json({error:e.message||"Could not open your support ticket."});}
   });
   app.get("/api/chat/me",(req,res)=>{if(!req.session.discordChatUser)return res.status(401).json({error:"Sign in with Discord first."});res.json(req.session.discordChatUser);});
   app.post("/api/chat/logout",(req,res)=>{delete req.session.discordChatUser;res.json({ok:true});});
