@@ -12,6 +12,7 @@ A Discord.js bot for Altarfall with JSON embeds, Discord Components V2, giveaway
 - Give the bot **Manage Roles** (and place its highest role above assignable roles) for autoroles, reaction roles and level rewards.
 - Give the bot **Manage Server** to track invite uses; invite tracking cannot reliably attribute vanity invites or joins when Discord does not expose an invite-use change.
 - Enable **Direct Messages Intent** (Gateway Direct Messages) and keep the Channel partial enabled in the bot for modmail.
+- Enable **Guild Voice States Intent** so temporary voice channels receive join/leave events.
 - Give the bot **Manage Channels**, **Manage Roles**, **Move Members**, **View Channels**, **Send Messages** and **Connect** as needed for anti-raid, temporary voice rooms, counters and modmail.
 - Anti-raid only locks the single text channel selected in `/antiraid setup`; choose a dedicated channel and test it with staff before relying on it.
 
@@ -42,6 +43,8 @@ Add these environment variables in FadeHost:
 - `DASHBOARD_PASSWORD_HASH` — bcrypt hash of the dashboard password (never put the plain password in the environment)
 - `SESSION_SECRET` — random secret of at least 32 characters
 - `DASHBOARD_PORT` — optional; defaults to FadeHost's `PORT` or 3000
+
+The environment-based dashboard login is the owner account. Once signed in, use **Dashboard accounts** in the sidebar to create separate staff usernames and passwords with individual permissions for Embed studio, Messages & polls, Moderation, Giveaways, Tickets & partnerships, and Server settings. Staff accounts cannot manage other accounts. Passwords are bcrypt-hashed and stored in the private `dashboard-users.json` data file; keep this file persistent with the bot's other data.
 
 Generate a password hash locally after installing the project dependencies:
 
