@@ -23,7 +23,7 @@ async function save() {
 }
 function conf(id) {
   return store.guilds[id] ||= {
-    antiRaid: null, customCommands: {}, responders: [],
+    antiRaid: null, customCommands: {}, responders: [], mentionReply: "Hi! I’m Altarfall’s bot. Need help? Use /help to see what I can do.",
     tempVoice: null, statsCategoryId: "", modmailCategoryId: "", modmailStaffRoleId: ""
   };
 }
@@ -51,6 +51,11 @@ const commands = [
       .addStringOption(o => o.setName("response").setDescription("Response text").setMaxLength(1800).setRequired(true)))
     .addSubcommand(s => s.setName("delete").setDescription("Delete a custom command.")
       .addStringOption(o => o.setName("name").setDescription("Command name").setRequired(true))),
+  new SlashCommandBuilder().setName("mentionreply").setDescription("Configure the bot's reply when members mention it.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
+    .addSubcommand(s => s.setName("set").setDescription("Set the message sent when the bot is mentioned.")
+      .addStringOption(o => o.setName("response").setDescription("Reply text").setMaxLength(1500).setRequired(true)))
+    .addSubcommand(s => s.setName("disable").setDescription("Stop the bot replying to mentions.")),
   new SlashCommandBuilder().setName("autoresponder").setDescription("Automatically reply to configured phrases.")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
     .addSubcommand(s => s.setName("add").setDescription("Add a phrase and response.")
@@ -199,6 +204,9 @@ function installAdvancedFeatures(client, baseCommands) {
     }
     const c=conf(message.guild.id), content=message.content.trim();
     if(!content) return;
+    if (client.user && message.mentions.has(client.user.id) && c.mentionReply) {
+      await message.reply({content:c.mentionReply,allowedMentions:{parse:[]}}).catch(()=>{});
+    }
     const match=/^!([a-z0-9_-]{2,24})$/i.exec(content);
     if(match && c.customCommands[match[1].toLowerCase()]) await message.reply({content:c.customCommands[match[1].toLowerCase()],allowedMentions:{parse:[]}}).catch(()=>{});
     const lower=content.toLowerCase();
@@ -231,6 +239,11 @@ function installAdvancedFeatures(client, baseCommands) {
         if(!/^[a-z0-9_-]{2,24}$/.test(key)) return interaction.reply({content:"Use 2–24 letters, numbers, underscores or hyphens.",flags:MessageFlags.Ephemeral});
         if(sub==="delete") delete c.customCommands[key]; else c.customCommands[key]=interaction.options.getString("response",true);
         await save();return interaction.reply({content:sub==="delete"?"Custom command deleted.":"Created **!"+key+"**. Members can use it in chat.",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="mentionreply") {
+        c.mentionReply=sub==="disable" ? "" : interaction.options.getString("response",true);
+        await save();
+        return interaction.reply({content:sub==="disable"?"Mention replies disabled.":"Mention reply updated. I will now reply whenever a member mentions me.",flags:MessageFlags.Ephemeral});
       }
       if(name==="autoresponder") {
         const trigger=interaction.options.getString("trigger",true).trim();
