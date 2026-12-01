@@ -51,10 +51,10 @@ const commands = [
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
     .addSubcommand(s => s.setName("setup").setDescription("Lock a channel temporarily if too many members join.")
       .addChannelOption(o => channelOption(o,"lock_channel","Channel to temporarily lock",[ChannelType.GuildText]).setRequired(true))
-      .addChannelOption(o => channelOption(o,"log_channel","Where raid alerts are sent",[ChannelType.GuildText]))
       .addIntegerOption(o => o.setName("joins").setDescription("Join count that triggers protection").setMinValue(3).setMaxValue(30).setRequired(true))
       .addIntegerOption(o => o.setName("seconds").setDescription("Time window in seconds").setMinValue(5).setMaxValue(120).setRequired(true))
-      .addIntegerOption(o => o.setName("lock_minutes").setDescription("How long to lock the channel").setMinValue(1).setMaxValue(60).setRequired(true)))
+      .addIntegerOption(o => o.setName("lock_minutes").setDescription("How long to lock the channel").setMinValue(1).setMaxValue(60).setRequired(true))
+      .addChannelOption(o => channelOption(o,"log_channel","Where raid alerts are sent",[ChannelType.GuildText])))
     .addSubcommand(s => s.setName("disable").setDescription("Disable join-spike protection.")),
   new SlashCommandBuilder().setName("customcmd").setDescription("Create simple custom text commands.")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
