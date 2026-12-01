@@ -208,3 +208,12 @@ Bulk messages are sent sequentially with a delay; members with closed DMs are co
 - The bot automatically replies when a member mentions it, using a default Altarfall help message.
 - `/mentionreply set response:<text>` changes the reply; `/mentionreply disable` turns mention replies off.
 - Mention replies are stored per server. The bot needs the Message Content Intent enabled to process normal message content and mentions.
+
+
+## Rux bot profile
+
+- The bot's owner can use `/botprofile set` to change Rux's online status (Online, Idle, Do Not Disturb or Invisible), activity type (Playing, Watching, Listening or Competing), activity text and the description displayed by `/botprofile view`.
+- Use `/botprofile view` to inspect the saved profile settings.
+- The command is restricted to the Discord user ID configured in the `OWNER_ID` environment variable.
+- The description here is shown inside the bot's profile command response; Discord's actual bot/application description must be edited in the Discord Developer Portal.
+- Settings are saved in `bot-profile.json` and restored when the bot restarts.
