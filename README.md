@@ -226,3 +226,12 @@ Bulk messages are sent sequentially with a delay; members with closed DMs are co
 - Staff with Manage Messages can use `/sticky set channel:#channel message:<text>` to create or replace a sticky message. Rux reposts it after members send new messages in that channel.
 - Use `/sticky remove channel:#channel` to remove the sticky message. Sticky configuration is saved in `advanced-data.json`.
 - Rux needs View Channel, Send Messages, Read Message History and Manage Messages in sticky channels to reliably remove and repost the previous sticky.
+
+
+## Reports, birthdays and role information
+
+- `/report member reason` sends a private member report to the configured staff channel. Reports are only visible in that channel; configure it with `/reportchannel set` and disable it with `/reportchannel disable`.
+- `/birthday set day month` saves a member's birthday using only the day and month. `/birthday remove` deletes it, and `/birthday list` shows saved birthdays.
+- `/birthdaychannel set` selects the announcement channel; `/birthdaychannel disable` turns announcements off. Birthday announcements are sent at 09:00 UTC. The bot stores no birth year.
+- `/roleinfo role` shows a role's ID, member count, position and key settings.
+- Keep the report channel private to staff. The bot needs View Channel and Send Messages there. Birthday announcements need Send Messages in the selected channel.
