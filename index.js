@@ -6,7 +6,7 @@ const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder,
   PermissionFlagsBits: Permissions, MessageFlags, EmbedBuilder,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType,
-  ModalBuilder, TextInputBuilder, TextInputStyle, Partials
+  ModalBuilder, TextInputBuilder, TextInputStyle, Partials, ActivityType
 } = require("discord.js");
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
@@ -31,6 +31,8 @@ const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID 
 const DEFAULT_PARTNER_PANEL_CHANNEL_ID = "1568297687453925416";
 const DEFAULT_PARTNER_PING_USER_ID = "1568283817834188803";
 const SETTINGS_FILE = path.join(__dirname, "guild-settings.json");
+const BOT_PROFILE_FILE = path.join(__dirname, "bot-profile.json");
+let botProfile = { status: "online", activityType: "Watching", activity: "over Altarfall", description: "Rux — the Altarfall community bot." };
 let guildSettings = {};
 let ticketRecords = {};
 const AUTOMOD_SPAM_LIMIT = Math.max(3, Math.min(10, Number(process.env.AUTOMOD_SPAM_LIMIT || 5)));
@@ -162,6 +164,17 @@ const commands = [
   new SlashCommandBuilder().setName("rank").setDescription("View your XP and level, or another member's.")
     .addUserOption(o => o.setName("user").setDescription("Member to check")),
   new SlashCommandBuilder().setName("leaderboard").setDescription("Show the top 10 Altarfall XP members."),
+  new SlashCommandBuilder().setName("botprofile").setDescription("View or configure Rux's status and activity.")
+    .addSubcommand(s => s.setName("view").setDescription("View Rux's current status and description."))
+    .addSubcommand(s => s.setName("set").setDescription("Change Rux's status, activity and displayed description.")
+      .addStringOption(o => o.setName("status").setDescription("Online status").setRequired(true).addChoices(
+        { name: "Online", value: "online" }, { name: "Idle", value: "idle" },
+        { name: "Do Not Disturb", value: "dnd" }, { name: "Invisible", value: "invisible" }))
+      .addStringOption(o => o.setName("activity_type").setDescription("Activity type").setRequired(true).addChoices(
+        { name: "Playing", value: "Playing" }, { name: "Watching", value: "Watching" },
+        { name: "Listening", value: "Listening" }, { name: "Competing", value: "Competing" }))
+      .addStringOption(o => o.setName("activity").setDescription("Activity text").setMaxLength(128).setRequired(true))
+      .addStringOption(o => o.setName("description").setDescription("Description shown by /botprofile view").setMaxLength(400).setRequired(true))),
   new SlashCommandBuilder().setName("help").setDescription("Show all Altarfall bot commands.")
 ];
 
@@ -175,6 +188,23 @@ async function registerCommands() {
   console.log("Registered " + commands.length + " slash commands.");
 }
 
+async function loadBotProfile() {
+  try { botProfile = { ...botProfile, ...JSON.parse(await fs.readFile(BOT_PROFILE_FILE, "utf8")) }; }
+  catch (error) { if (error.code !== "ENOENT") console.error("Could not read bot-profile.json:", error); }
+}
+async function saveBotProfile() {
+  const temp = BOT_PROFILE_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(botProfile, null, 2), "utf8");
+  await fs.rename(temp, BOT_PROFILE_FILE);
+}
+function applyBotPresence() {
+  if (!client.user) return;
+  const types = { Playing: ActivityType.Playing, Watching: ActivityType.Watching, Listening: ActivityType.Listening, Competing: ActivityType.Competing };
+  client.user.setPresence({
+    status: botProfile.status || "online",
+    activities: botProfile.activity ? [{ name: botProfile.activity, type: types[botProfile.activityType] ?? ActivityType.Playing }] : []
+  });
+}
 async function loadGiveaways() {
   try { giveaways = JSON.parse(await fs.readFile(DATA_FILE, "utf8")); }
   catch (error) {
@@ -494,6 +524,8 @@ client.once("clientReady", async () => {
   await loadGuildSettings();
   await loadWarnings();
   await loadXpRecords();
+  await loadBotProfile();
+  applyBotPresence();
   for (const g of Object.values(giveaways)) if (!g.ended) scheduleGiveaway(g);
   for (const guild of client.guilds.cache.values()) {
     const config = getSettings(guild.id);
@@ -1235,6 +1267,31 @@ client.on("interactionCreate", async interaction => {
           { name: "Joined server", value: member ? "<t:" + Math.floor(member.joinedTimestamp / 1000) + ":F>" : "Not in this server" }
         ).setFooter({ text: "Altarfall Bot" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
+    }
+
+    if (interaction.commandName === "botprofile") {
+      if (!OWNER_ID || interaction.user.id !== OWNER_ID) {
+        await interaction.reply({ ...ephemeral, content: "Only the bot owner can change Rux's profile." }); return;
+      }
+      const sub = interaction.options.getSubcommand();
+      if (sub === "view") {
+        const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("Rux • Bot profile")
+          .setDescription(botProfile.description || "No description set.")
+          .addFields(
+            { name: "Status", value: botProfile.status || "online", inline: true },
+            { name: "Activity", value: (botProfile.activityType || "Playing") + " " + (botProfile.activity || "nothing"), inline: true }
+          );
+        await interaction.reply({ embeds: [embed], ...ephemeral }); return;
+      }
+      botProfile = {
+        status: interaction.options.getString("status", true),
+        activityType: interaction.options.getString("activity_type", true),
+        activity: interaction.options.getString("activity", true),
+        description: interaction.options.getString("description", true)
+      };
+      await saveBotProfile();
+      applyBotPresence();
+      await interaction.reply({ ...ephemeral, content: "Rux's status and activity have been updated. Use /botprofile view to check them." }); return;
     }
 
     if (interaction.commandName === "help") {
