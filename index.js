@@ -902,6 +902,25 @@ client.on("interactionCreate", async interaction => {
     const updated = EmbedBuilder.from(interaction.message.embeds[0]).setColor(action === "approve" ? 0x2ecc71 : 0xe74c3c)
       .addFields({ name: "Review", value: (action === "approve" ? "Approved" : "Declined") + " by " + interaction.user.tag });
     await interaction.update({ embeds: [updated], components: [row] });
+    if (action === "approve" && !submission.announcementChannelId) {
+      const config = getSettings(interaction.guildId);
+      const announcementChannelId = config.partnerAnnouncementChannelId || config.partnerPanelChannelId;
+      const announcementChannel = announcementChannelId ? await interaction.guild.channels.fetch(announcementChannelId).catch(() => null) : null;
+      if (announcementChannel?.isTextBased() && announcementChannel.send) {
+        const pingId = String(config.partnerPingUserId || "").trim();
+        const ping = /^\d{17,20}$/.test(pingId) ? "<@" + pingId + ">" : "";
+        const announcement = new EmbedBuilder().setColor(0xff9417)
+          .setTitle("🤝 New Partnership: " + String(submission.serverName || "Partner").slice(0, 240))
+          .setDescription(String(submission.description || "").slice(0, 3500) + "\n\n**Join our partner:** " + String(submission.invite || ""))
+          .addFields({ name: "🌐 Community", value: "[" + String(submission.serverName || "Partner").replace(/[\[\]]/g, "") + "](" + String(submission.invite || "") + ")" })
+          .setFooter({ text: "Altarfall • Partnerships" }).setTimestamp();
+        await announcementChannel.send({ content: ping || undefined, embeds: [announcement], allowedMentions: ping ? { users: [pingId] } : { parse: [] } });
+        submission.announcementChannelId = announcementChannel.id;
+        await savePartnerships();
+      } else {
+        console.warn("Partnership approved but no valid announcement channel is configured for guild " + interaction.guildId);
+      }
+    }
     const applicant = await client.users.fetch(submission.userId).catch(() => null);
     if (applicant) await applicant.send("Your Altarfall partnership application for **" + submission.serverName + "** was **" + submission.status + "**.").catch(() => {});
     return;
