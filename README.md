@@ -202,3 +202,9 @@ Bulk messages are sent sequentially with a delay; members with closed DMs are co
 - XP is stored in `xp-data.json` and survives restarts as long as FadeHost keeps the app directory persistent.
 - `/rank` shows a member's level, total XP, message count and progress toward their next level. `/leaderboard` shows the top 10 members.
 - Altarfall's new level progression uses 100 XP for level 1, then increases the next-level requirement by 50 XP per level. This is a new Altarfall progression curve; imported historical levels are retained as-is.
+
+
+### Bot mention replies
+- The bot automatically replies when a member mentions it, using a default Altarfall help message.
+- `/mentionreply set response:<text>` changes the reply; `/mentionreply disable` turns mention replies off.
+- Mention replies are stored per server. The bot needs the Message Content Intent enabled to process normal message content and mentions.
