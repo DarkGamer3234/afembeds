@@ -261,7 +261,11 @@ function installAdvancedFeatures(client, baseCommands) {
       const banned = store.modmailBans?.[ticket.guildId]?.[ticket.userId];
       if (banned) return;
       const user=await client.users.fetch(ticket.userId).catch(()=>null);
-      if(user) await user.send({embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:message.author.tag,iconURL:message.author.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Support team reply"})]}).catch(()=>{});
+      if(user) {
+        const reply = message.content.slice(0,3500);
+        const sent = await user.send({embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:message.author.tag,iconURL:message.author.displayAvatarURL()}).setDescription(reply).setFooter({text:"Support team reply"})]}).catch(()=>null);
+        if (sent && client.dashboardRecordDmMessage) await client.dashboardRecordDmMessage(user,{direction:"out",content:reply,createdAt:Date.now()}).catch(console.error);
+      }
       return;
     }
     const c=conf(message.guild.id), content=message.content.trim();
