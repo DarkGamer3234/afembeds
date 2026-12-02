@@ -6,7 +6,7 @@ const {
 } = require("discord.js");
 
 const FILE = path.join(__dirname, "advanced-data.json");
-let store = { guilds: {}, modmail: {} };
+let store = { guilds: {}, modmail: {}, modmailBans: {} };
 const raidJoins = new Map();
 const ownedVoice = new Map();
 const statsTimers = new Map();
@@ -15,7 +15,7 @@ const afkUsers = new Map();
 async function load() {
   try { store = JSON.parse(await fs.readFile(FILE, "utf8")); }
   catch (e) { if (e.code !== "ENOENT") console.error("Advanced feature data:", e); }
-  store.guilds ||= {}; store.modmail ||= {};
+  store.guilds ||= {}; store.modmail ||= {}; store.modmailBans ||= {};
 }
 async function save() {
   const tmp = FILE + ".tmp";
@@ -92,6 +92,14 @@ const commands = [
       .addChannelOption(o => channelOption(o,"category","Category for private modmail tickets",[ChannelType.GuildCategory]).setRequired(true))
       .addRoleOption(o => o.setName("staff_role").setDescription("Role that can see and answer tickets").setRequired(true)))
     .addSubcommand(s => s.setName("disable").setDescription("Disable modmail for this server.")),
+  new SlashCommandBuilder().setName("modmailban").setDescription("Manage who is blocked from contacting staff through modmail.")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageMessages)
+    .addSubcommand(s => s.setName("add").setDescription("Block a member from opening or replying to modmail.")
+      .addUserOption(o => o.setName("user").setDescription("Member to block from modmail").setRequired(true))
+      .addStringOption(o => o.setName("reason").setDescription("Reason for the modmail restriction").setMaxLength(300).setRequired(true)))
+    .addSubcommand(s => s.setName("remove").setDescription("Allow a member to use modmail again.")
+      .addUserOption(o => o.setName("user").setDescription("Member to unblock").setRequired(true)))
+    .addSubcommand(s => s.setName("list").setDescription("List members blocked from modmail.")),
   new SlashCommandBuilder().setName("modmailclose").setDescription("Close the current modmail ticket.")
 ];
 
@@ -109,12 +117,25 @@ async function refreshStats(guild) {
 async function openModmail(client, user, message) {
   const existing = Object.entries(store.modmail).find(([,t]) => t.userId === user.id && !t.closed);
   if (existing) {
+    const ticketGuildId = existing[1].guildId;
+    const ban = store.modmailBans?.[ticketGuildId]?.[user.id];
+    if (ban) {
+      await user.send("You are currently blocked from using Altarfall modmail. Reason: " + ban.reason).catch(()=>{});
+      return;
+    }
+  }
+  if (existing) {
     const channel = await client.channels.fetch(existing[1].channelId).catch(() => null);
     if (channel) { await channel.send({ embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:user.tag,iconURL:user.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Member reply"})] }); await user.send("Your message has been sent to the support team.").catch(()=>{}); return; }
   }
   for (const guild of client.guilds.cache.values()) {
     const c = conf(guild.id);
     if (!c.modmailCategoryId || !c.modmailStaffRoleId) continue;
+    const ban = store.modmailBans?.[guild.id]?.[user.id];
+    if (ban) {
+      await user.send("You are currently blocked from using Altarfall modmail. Reason: " + ban.reason).catch(()=>{});
+      return;
+    }
     const category = await guild.channels.fetch(c.modmailCategoryId).catch(() => null);
     const role = await guild.roles.fetch(c.modmailStaffRoleId).catch(() => null);
     if (!category || !role) continue;
@@ -238,6 +259,8 @@ function installAdvancedFeatures(client, baseCommands) {
     }
     const ticket=store.modmail[message.channel.id];
     if(ticket && !ticket.closed && message.member) {
+      const banned = store.modmailBans?.[ticket.guildId]?.[ticket.userId];
+      if (banned) return;
       const user=await client.users.fetch(ticket.userId).catch(()=>null);
       if(user) await user.send({embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:message.author.tag,iconURL:message.author.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Support team reply"})]}).catch(()=>{});
       return;
@@ -363,6 +386,27 @@ function installAdvancedFeatures(client, baseCommands) {
         if(sub==="disable"){c.modmailCategoryId="";c.modmailStaffRoleId="";await save();return interaction.reply({content:"Modmail disabled for this server.",flags:MessageFlags.Ephemeral});}
         c.modmailCategoryId=interaction.options.getChannel("category",true).id;c.modmailStaffRoleId=interaction.options.getRole("staff_role",true).id;await save();
         return interaction.reply({content:"Modmail enabled. Members can DM me to open a private staff ticket.",flags:MessageFlags.Ephemeral});
+      }
+      if(name==="modmailban") {
+        store.modmailBans ||= {};
+        const bans = store.modmailBans[interaction.guildId] ||= {};
+        if(sub==="add") {
+          const user=interaction.options.getUser("user",true);
+          const reason=interaction.options.getString("reason",true);
+          if(user.bot) return interaction.reply({content:"Bots cannot be blocked from modmail.",flags:MessageFlags.Ephemeral});
+          bans[user.id]={reason,moderatorId:interaction.user.id,createdAt:Date.now()};
+          await save();
+          return interaction.reply({content:"**"+user.tag+"** is now blocked from using modmail. They will not be able to open new tickets or reply to existing ones.",flags:MessageFlags.Ephemeral});
+        }
+        if(sub==="remove") {
+          const user=interaction.options.getUser("user",true);
+          if(!bans[user.id]) return interaction.reply({content:"That user is not blocked from modmail.",flags:MessageFlags.Ephemeral});
+          delete bans[user.id]; await save();
+          return interaction.reply({content:"**"+user.tag+"** can use modmail again.",flags:MessageFlags.Ephemeral});
+        }
+        const entries=Object.entries(bans);
+        const description=entries.length ? entries.slice(0,25).map(([userId,data])=>"<@"+userId+"> — "+String(data.reason||"No reason").slice(0,180)).join("\n") : "No members are currently blocked from modmail.";
+        return interaction.reply({content:"**Modmail restrictions ("+entries.length+")**\n"+description,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
       }
       if(name==="modmailclose") {
         const ticket=store.modmail[interaction.channelId];
