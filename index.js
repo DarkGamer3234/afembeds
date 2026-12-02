@@ -1407,12 +1407,12 @@ client.on("messageCreate", async message => {
         .setColor(0xff8c00)
         .setAuthor({ name: message.author.tag, iconURL: avatar })
         .setTitle("🏆 Level Up!")
-        .setDescription("Congratulations <@" + userId +> " + " — you have reached **Level " + record.level.toLocaleString("en-GB") + "**!")
+        .setDescription("Congratulations <@" + userId + "> — you have reached **Level " + record.level.toLocaleString("en-GB") + "**!")
         .setThumbnail(avatar)
         .addFields(
           { name: "Total XP", value: Number(record.xp).toLocaleString("en-GB"), inline: true },
           { name: "Messages", value: Number(record.messageCount || 0).toLocaleString("en-GB"), inline: true },
-          { name: "Progress to next level", value: progressBar + "\\n" + progress.toLocaleString("en-GB") + " / " + needed.toLocaleString("en-GB") + " XP", inline: false }
+          { name: "Progress to next level", value: progressBar + "\n" + progress.toLocaleString("en-GB") + " / " + needed.toLocaleString("en-GB") + " XP", inline: false }
         )
         .setFooter({ text: "Altarfall • Keep chatting to climb the ranks!" })
         .setTimestamp();
