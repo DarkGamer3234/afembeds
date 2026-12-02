@@ -93,7 +93,6 @@ const commands = [
       .addRoleOption(o => o.setName("staff_role").setDescription("Role that can see and answer tickets").setRequired(true)))
     .addSubcommand(s => s.setName("disable").setDescription("Disable modmail for this server.")),
   new SlashCommandBuilder().setName("modmailban").setDescription("Manage who is blocked from contacting staff through modmail.")
-    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageMessages)
     .addSubcommand(s => s.setName("add").setDescription("Block a member from opening or replying to modmail.")
       .addUserOption(o => o.setName("user").setDescription("Member to block from modmail").setRequired(true))
       .addStringOption(o => o.setName("reason").setDescription("Reason for the modmail restriction").setMaxLength(300).setRequired(true)))
@@ -388,6 +387,9 @@ function installAdvancedFeatures(client, baseCommands) {
         return interaction.reply({content:"Modmail enabled. Members can DM me to open a private staff ticket.",flags:MessageFlags.Ephemeral});
       }
       if(name==="modmailban") {
+        const staffRoleId=conf(interaction.guildId).modmailStaffRoleId;
+        if(!interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageMessages) && !interaction.member?.roles?.cache?.has(staffRoleId))
+          return interaction.reply({content:"Only configured modmail staff or members with Manage Messages can manage modmail restrictions.",flags:MessageFlags.Ephemeral});
         store.modmailBans ||= {};
         const bans = store.modmailBans[interaction.guildId] ||= {};
         if(sub==="add") {
