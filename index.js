@@ -618,7 +618,7 @@ client.on("interactionCreate", async interaction => {
       let sent = 0, failed = 0, skipped = 0;
       for (const user of recipients) {
         if (user.bot) { skipped++; continue; }
-        try { await user.send({ content: job.message, allowedMentions: { parse: [] } }); sent++; }
+        try { await user.send({ content: job.message, allowedMentions: { parse: [] } }); await recordDmMessage(user,{direction:"out",content:job.message,createdAt:Date.now()}); sent++; }
         catch { failed++; }
         await new Promise(resolve => setTimeout(resolve, 1200));
       }
