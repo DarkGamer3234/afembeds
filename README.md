@@ -33,6 +33,15 @@ AutoMod:
 - `AUTOMOD_BLOCK_INVITES=true` — deletes Discord invite links from non-staff (default off)
 - `AUTOMOD_SPAM_LIMIT=5` — number of messages in 7 seconds that triggers a 5-minute timeout (default 5; allowed 3–10)
 
+### Modmail restrictions
+
+Staff with **Manage Messages** can use:
+- `/modmailban add user reason` — block a member from opening modmail or replying to an existing conversation.
+- `/modmailban remove user` — lift the restriction.
+- `/modmailban list` — view members blocked from modmail in that server.
+
+These restrictions apply only to modmail; they do not ban the member from the Discord server. Modmail ban data is stored in `advanced-data.json`.
+
 ## Owner web dashboard
 
 The owner dashboard is available at the root URL of your FadeHost web service (for example, `https://your-hostname/`). It provides bot status, server/channel selection, a visual embed sender, and a raw JSON sender for standard embeds and Components V2.
