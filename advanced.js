@@ -113,19 +113,24 @@ async function refreshStats(guild) {
     if (ch && ch.name !== label + ": " + count) await ch.setName(label + ": " + count).catch(() => {});
   }
 }
+async function sendTrackedDm(client,user,content) {
+  const sent = await user.send(content);
+  if (client.dashboardRecordDmMessage) await client.dashboardRecordDmMessage(user,{direction:"out",content:String(content),createdAt:Date.now()});
+  return sent;
+}
 async function openModmail(client, user, message) {
   const existing = Object.entries(store.modmail).find(([,t]) => t.userId === user.id && !t.closed);
   if (existing) {
     const ticketGuildId = existing[1].guildId;
     const ban = store.modmailBans?.[ticketGuildId]?.[user.id];
     if (ban) {
-      await user.send("You are currently blocked from using Altarfall modmail. Reason: " + ban.reason).catch(()=>{});
+      await sendTrackedDm(client,user,"You are currently blocked from using Altarfall modmail. Reason: " + ban.reason).catch(()=>{});
       return;
     }
   }
   if (existing) {
     const channel = await client.channels.fetch(existing[1].channelId).catch(() => null);
-    if (channel) { await channel.send({ embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:user.tag,iconURL:user.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Member reply"})] }); await user.send("Your message has been sent to the support team.").catch(()=>{}); return; }
+    if (channel) { await channel.send({ embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:user.tag,iconURL:user.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Member reply"})] }); await sendTrackedDm(client,user,"Your message has been sent to the support team.").catch(()=>{}); return; }
   }
   for (const guild of client.guilds.cache.values()) {
     const c = conf(guild.id);
@@ -153,10 +158,10 @@ async function openModmail(client, user, message) {
     await save();
     const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("advanced-modmail-close:"+channel.id).setLabel("Close ticket").setStyle(ButtonStyle.Danger));
     await channel.send({content:"<@&"+role.id+"> New modmail from <@"+user.id+">. Reply in this channel to message them.",embeds:[new EmbedBuilder().setColor(0xff9417).setTitle("📨 New support conversation").setDescription(message.content.slice(0,3500)).setFooter({text:"Only the member and support staff can see this channel."})],components:[row],allowedMentions:{roles:[role.id],users:[user.id]}});
-    await user.send("Your message has opened a private support conversation with **"+guild.name+"**. Staff will reply here.").catch(()=>{});
+    await sendTrackedDm(client,user,"Your message has opened a private support conversation with **"+guild.name+"**. Staff will reply here.").catch(()=>{});
     return;
   }
-  await user.send("Modmail is not configured on a server I can access yet. Please contact a staff member another way.").catch(()=>{});
+  await sendTrackedDm(client,user,"Modmail is not configured on a server I can access yet. Please contact a staff member another way.").catch(()=>{});
 }
 
 async function restoreRaidLock(guild, raid) {
