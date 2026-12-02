@@ -247,3 +247,7 @@ Bulk messages are sent sequentially with a delay; members with closed DMs are co
 - `/birthdaychannel set` selects the announcement channel; `/birthdaychannel disable` turns announcements off. Birthday announcements are sent at 09:00 UTC. The bot stores no birth year.
 - `/roleinfo role` shows a role's ID, member count, position and key settings.
 - Keep the report channel private to staff. The bot needs View Channel and Send Messages there. Birthday announcements need Send Messages in the selected channel.
+
+
+## DM inbox
+The owner dashboard includes a **DM inbox** for private messages sent directly to Rux. It records incoming DMs from the time this feature is deployed, stores up to 500 messages per user, and lets authorised dashboard users read and reply. Existing Discord DMs are not imported or backfilled. Give staff the separate **DM inbox** dashboard permission only if they should be able to read and reply to private member messages.
