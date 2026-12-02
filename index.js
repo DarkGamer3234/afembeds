@@ -22,6 +22,7 @@ const DATA_FILE = path.join(__dirname, "giveaways.json");
 const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
 const WARNS_FILE = path.join(__dirname, "warnings.json");
 const XP_FILE = path.join(__dirname, "xp-data.json");
+const DM_INBOX_FILE = path.join(__dirname, "dm-inbox.json");
 const ARCANE_IMPORT_FILE = path.join(__dirname, "arcane-import.json");
 const XP_COOLDOWN_MS = 60_000;
 const XP_MIN_PER_MESSAGE = 15;
@@ -43,6 +44,8 @@ let giveaways = {};
 let partnershipSubmissions = {};
 let warningRecords = {};
 let xpRecords = { members: {}, importedGuilds: {} };
+let dmInbox = { conversations: {} };
+let dmInboxSaveQueue = Promise.resolve();
 const recentMessages = new Map();
 const pendingDmJobs = new Map();
 
@@ -183,6 +186,11 @@ installCommunityFeatures(client, commands);
 installAdvancedFeatures(client, commands);
 installExtraFeatures(client, commands);
 
+client.on("messageCreate", message => {
+  if (message.guild || message.author.bot) return;
+  recordDmMessage(message.author, { direction:"in", content:message.content, createdAt:message.createdTimestamp, attachments:[...message.attachments.values()].map(a=>({name:a.name || "Attachment",url:a.url})) }).catch(error=>console.error("Could not save incoming DM:",error));
+});
+
 async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
   const route = GUILD_ID ? Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID) : Routes.applicationCommands(CLIENT_ID);
@@ -227,6 +235,35 @@ async function savePartnerships() {
   const temp = PARTNERS_FILE + ".tmp";
   await fs.writeFile(temp, JSON.stringify(partnershipSubmissions, null, 2), "utf8");
   await fs.rename(temp, PARTNERS_FILE);
+}
+
+async function loadDmInbox() {
+  try { dmInbox = JSON.parse(await fs.readFile(DM_INBOX_FILE, "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") console.error("Could not read dm-inbox.json:", error); dmInbox = { conversations: {} }; }
+  dmInbox.conversations ||= {};
+}
+function saveDmInbox() {
+  dmInboxSaveQueue = dmInboxSaveQueue.then(async () => {
+    const temp = DM_INBOX_FILE + ".tmp";
+    await fs.writeFile(temp, JSON.stringify(dmInbox, null, 2), "utf8");
+    await fs.rename(temp, DM_INBOX_FILE);
+  });
+  return dmInboxSaveQueue;
+}
+async function recordDmMessage(user, message) {
+  if (!user?.id || user.bot) return;
+  const conversation = dmInbox.conversations[user.id] ||= { userId:user.id, username:user.tag || user.username || user.id, avatar:user.displayAvatarURL?.() || "", messages:[] };
+  conversation.username = user.tag || user.username || conversation.username;
+  conversation.avatar = user.displayAvatarURL?.() || conversation.avatar || "";
+  conversation.lastMessageAt = Number(message.createdAt || Date.now());
+  conversation.messages.push({
+    direction:message.direction === "out" ? "out" : "in",
+    content:String(message.content || "").slice(0,4000),
+    createdAt:Number(message.createdAt || Date.now()),
+    attachments:Array.isArray(message.attachments) ? message.attachments.slice(0,10) : []
+  });
+  if (conversation.messages.length > 500) conversation.messages.splice(0,conversation.messages.length-500);
+  await saveDmInbox();
 }
 
 async function loadXpRecords() {
@@ -1441,9 +1478,12 @@ client.on("error", error => console.error("Discord client error:", error));
 (async () => {
   try {
     await loadGiveaways();
+    await loadDmInbox();
     await registerCommands();
     await client.login(DISCORD_TOKEN);
     client.dashboardGetSettings = getSettings;
+client.dashboardDmConversations = () => dmInbox.conversations;
+client.dashboardRecordDmMessage = recordDmMessage;
 client.dashboardLogStaffAction = logStaffAction;
 client.dashboardAddWarning = async (guildId, userId, moderatorId, reason) => { const key = guildId + ":" + userId; if (!warningRecords[key]) warningRecords[key] = []; warningRecords[key].push({ moderatorId, reason, timestamp: Date.now() }); await saveWarnings(); return warningRecords[key].length; };
 client.dashboardSaveSettings = saveGuildSettings;
