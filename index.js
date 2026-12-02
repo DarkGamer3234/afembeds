@@ -1393,9 +1393,36 @@ client.on("messageCreate", async message => {
   await saveXpRecords().catch(error => console.error("Could not save XP records:", error));
   if (levelsGained) await client.applyLevelRewards?.(message.guild, message.author.id, record.level);
   if (levelsGained && config.levelUpAnnouncements !== false) {
-    const destination = config.levelUpChannelId ? await message.guild.channels.fetch(config.levelUpChannelId).catch(() => null) : message.channel;
-    if (destination?.isTextBased() && destination.send) {
-      await destination.send({ content: "🎉 " + message.author + " reached **Level " + record.level + "**! Keep chatting to earn more XP.", allowedMentions: { users: [message.author.id] } }).catch(() => {});
+    const destination = config.levelUpChannelId
+      ? await message.guild.channels.fetch(config.levelUpChannelId).catch(() => null)
+      : message.channel;
+    if (destination?.isTextBased() && typeof destination.send === "function") {
+      const userId = message.author.id;
+      const needed = xpNeededForNextLevel(record.level);
+      const progress = Math.min(record.progressXp || 0, needed);
+      const filled = Math.round((progress / needed) * 12);
+      const progressBar = "🟧".repeat(filled) + "⬛".repeat(12 - filled);
+      const avatar = message.author.displayAvatarURL({ extension: "png", size: 512 });
+      const levelEmbed = new EmbedBuilder()
+        .setColor(0xff8c00)
+        .setAuthor({ name: message.author.tag, iconURL: avatar })
+        .setTitle("🏆 Level Up!")
+        .setDescription("Congratulations <@" + userId +> " + " — you have reached **Level " + record.level.toLocaleString("en-GB") + "**!")
+        .setThumbnail(avatar)
+        .addFields(
+          { name: "Total XP", value: Number(record.xp).toLocaleString("en-GB"), inline: true },
+          { name: "Messages", value: Number(record.messageCount || 0).toLocaleString("en-GB"), inline: true },
+          { name: "Progress to next level", value: progressBar + "\\n" + progress.toLocaleString("en-GB") + " / " + needed.toLocaleString("en-GB") + " XP", inline: false }
+        )
+        .setFooter({ text: "Altarfall • Keep chatting to climb the ranks!" })
+        .setTimestamp();
+      await destination.send({
+        content: "<@" + userId + ">",
+        embeds: [levelEmbed],
+        allowedMentions: { parse: [], users: [userId] }
+      }).catch(error => console.error("[Leveling] Could not send level-up announcement:", error));
+    } else {
+      console.warn("[Leveling] Level-up channel is missing or is not a text channel for guild " + message.guild.id);
     }
   }
 });
