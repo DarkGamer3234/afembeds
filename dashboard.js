@@ -343,7 +343,7 @@ function startDashboard(client, validatePayload) {
       const members=type==="user"?null:await guild.members.fetch();
       const users=type==="user"?[await client.users.fetch(targetId)]:[...members.values()].filter(m=>!m.user.bot&&(type==="everyone"||m.roles.cache.has(targetId))).map(m=>m.user);
       let sent=0,failed=0,skipped=0;
-      for(const user of users){if(user.bot){skipped++;continue;}try{await user.send({content:message,allowedMentions:{parse:[]}});sent++;}catch{failed++;}await new Promise(r=>setTimeout(r,1200));}
+      for(const user of users){if(user.bot){skipped++;continue;}try{await user.send({content:message,allowedMentions:{parse:[]}});if(client.dashboardRecordDmMessage)await client.dashboardRecordDmMessage(user,{direction:"out",content:message,createdAt:Date.now()});sent++;}catch{failed++;}await new Promise(r=>setTimeout(r,1200));}
       res.json({ok:true,sent,failed,skipped});
     }catch(e){res.status(400).json({error:e.message||"DM delivery failed."});}
   });
