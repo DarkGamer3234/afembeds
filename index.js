@@ -290,7 +290,7 @@ function xpNeededForNextLevel(level) { return 100 + Math.max(0, level) * 50; }
 
 async function awardXpForActivity(guild, userId, amount, reason = "Activity reward") {
   const reward = Math.max(0, Math.floor(Number(amount) || 0));
-  if (!guild?.id || !/^\\d{17,20}$/.test(String(userId)) || !reward) throw new Error("Invalid XP reward.");
+  if (!guild?.id || !/^[0-9]{17,20}$/.test(String(userId)) || !reward) throw new Error("Invalid XP reward.");
   const record = getXpRecord(guild.id, String(userId));
   record.xp += reward;
   record.progressXp = (record.progressXp || 0) + reward;
