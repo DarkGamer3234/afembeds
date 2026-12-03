@@ -14,6 +14,7 @@ const { startDashboard } = require("./dashboard");
 const { installCommunityFeatures } = require("./community");
 const { installAdvancedFeatures } = require("./advanced");
 const { installExtraFeatures } = require("./extras");
+const { installAdventFeatures } = require("./advent");
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
@@ -185,6 +186,7 @@ const commands = [
 installCommunityFeatures(client, commands);
 installAdvancedFeatures(client, commands);
 installExtraFeatures(client, commands);
+installAdventFeatures(client, commands);
 
 client.on("messageCreate", message => {
   if (message.guild || message.author.bot) return;
@@ -285,6 +287,31 @@ function getXpRecord(guildId, userId) {
   return record;
 }
 function xpNeededForNextLevel(level) { return 100 + Math.max(0, level) * 50; }
+
+async function awardXpForActivity(guild, userId, amount, reason = "Activity reward") {
+  const reward = Math.max(0, Math.floor(Number(amount) || 0));
+  if (!guild?.id || !/^\\d{17,20}$/.test(String(userId)) || !reward) throw new Error("Invalid XP reward.");
+  const record = getXpRecord(guild.id, String(userId));
+  record.xp += reward;
+  record.progressXp = (record.progressXp || 0) + reward;
+  let levelsGained = 0;
+  while (record.progressXp >= xpNeededForNextLevel(record.level)) {
+    record.progressXp -= xpNeededForNextLevel(record.level);
+    record.level++;
+    levelsGained++;
+  }
+  await saveXpRecords();
+  if (levelsGained) {
+    await client.applyLevelRewards?.(guild, String(userId), record.level);
+    const config = getSettings(guild.id);
+    if (config.levelUpAnnouncements !== false) {
+      const channel = config.levelUpChannelId ? await guild.channels.fetch(config.levelUpChannelId).catch(() => null) : null;
+      if (channel?.isTextBased() && channel.send) await channel.send({ content:"🎄 <@" + userId + "> reached **Level " + record.level + "** from an Advent Calendar reward!", allowedMentions:{users:[String(userId)]} }).catch(()=>{});
+    }
+  }
+  return { xp:reward, totalXp:record.xp, level:record.level, levelsGained, reason };
+}
+
 async function importArcaneForGuild(guildId) {
   if (xpRecords.importedGuilds[guildId]) throw new Error("Arcane XP has already been imported into this server. The import is locked to prevent duplicate XP.");
   const parsed = JSON.parse(await fs.readFile(ARCANE_IMPORT_FILE, "utf8"));
@@ -1483,6 +1510,7 @@ client.on("error", error => console.error("Discord client error:", error));
     await client.login(DISCORD_TOKEN);
     client.dashboardGetSettings = getSettings;
 client.dashboardDmConversations = () => dmInbox.conversations;
+client.dashboardAwardXp = awardXpForActivity;
 client.dashboardRecordDmMessage = recordDmMessage;
 client.dashboardLogStaffAction = logStaffAction;
 client.dashboardAddWarning = async (guildId, userId, moderatorId, reason) => { const key = guildId + ":" + userId; if (!warningRecords[key]) warningRecords[key] = []; warningRecords[key].push({ moderatorId, reason, timestamp: Date.now() }); await saveWarnings(); return warningRecords[key].length; };
