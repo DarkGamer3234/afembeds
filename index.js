@@ -1581,8 +1581,9 @@ client.on("messageCreate", async message => {
 client.on("guildMemberRemove", async member => {
   const leaving = Object.values(ticketRecords).filter(t => t.guildId === member.guild.id && t.userId === member.id && !t.closed);
   for (const record of leaving) {
-    record.closed = true; record.closedAt = Date.now(); record.closeReason = "Ticket owner left the server";
     const channel = await member.guild.channels.fetch(record.channelId).catch(() => null);
+    if (channel?.isTextBased()) record.transcript = await collectTicketTranscript(channel).catch(error => { console.error("Could not archive departing member ticket:", error); return []; });
+    record.closed = true; record.closedAt = Date.now(); record.closeReason = "Ticket owner left the server";
     if (channel) await channel.delete("Ticket automatically closed because the ticket owner left the server").catch(() => {});
   }
   if (leaving.length) await saveGuildSettings().catch(error => console.error("Could not save auto-closed tickets:", error));
