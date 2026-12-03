@@ -255,3 +255,12 @@ The owner dashboard includes a **DM inbox** for private messages sent directly t
 
 ## Advent Calendar
 Install the 24-day Advent Calendar with `/advent setup channel:#channel`. Members can open one door per day from December 1–24 in Discord or the Discord-verified website member area. Rewards add XP to the existing Altarfall rank system, award collectible snowflakes, and include random surprise XP, 7-day streak bonuses and a full-calendar completion bonus. Use `/advent status`, `/advent leaderboard` and `/advent disable` to manage or view the event. Claims are stored in `advent-data.json`; XP remains in `xp-data.json`.
+
+
+### Snowflake Shop
+- `/snowflakes balance` — view your available, earned and spent snowflakes.
+- `/snowflakes shop` — browse XP rewards and server role rewards.
+- `/snowflakes buy item:<item-id>` — purchase an item. Built-in XP rewards: `xp250` (100 snowflakes), `xp750` (250), and `xp1750` (500).
+- `/snowflakes addrole name:<name> cost:<amount> role:<role>` — add a purchasable Discord role (Manage Server).
+- `/snowflakes removerole item:<item-id>` — remove a role reward (Manage Server).
+- Role purchases require the bot's highest role to be above the reward role. Snowflake balances are persistent and purchases are deducted only after the reward is delivered.
