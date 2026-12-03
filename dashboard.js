@@ -191,7 +191,7 @@ function startDashboard(client, validatePayload) {
   });
   app.use("/api",async(req,res,next)=>{
     if(req.path==="/login")return next();
-    if(req.path.startsWith("/chat/")&&req.session?.discordChatUser)return next();
+    if((req.path.startsWith("/chat/")||req.path.startsWith("/member/"))&&req.session?.discordChatUser)return next();
     if(!req.session?.authenticated)return res.status(401).json({error:"Authentication required"});
     const user=req.session.dashboardUser;
     if(!user?.isOwner){
