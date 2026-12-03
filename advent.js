@@ -83,7 +83,7 @@ function makePanel() {
 }
 function statusEmbed(guildId,userId) {
   const v=viewFor(guildId,userId),claimed=v.doors.filter(x=>x.state==="claimed").length,next=v.doors.some(x=>x.state==="today");
-  return new EmbedBuilder().setColor(0xff9417).setTitle("🎄 Your Advent Calendar").setDescription("Doors opened: **"+claimed+"/24**\n❄️ Snowflakes collected: **"+v.totals.snowflakes+"**\n🔥 Current streak: **"+v.totals.streak+" day(s)**"+(next?"\n\nToday's door is ready to open!":"\n\n"+(v.currentDay===0?"The calendar opens on December 1.":v.currentDay>24?"This year's Advent event has ended.":"Today's door has already been claimed or missed."))).setFooter({text:"Use the calendar buttons to open a door."});
+  return new EmbedBuilder().setColor(0xff9417).setTitle("🎄 Your Advent Calendar").setDescription("Doors opened: **"+claimed+"/24**\n❄️ Snowflakes available: **"+v.totals.snowflakes+"**\n🔥 Current streak: **"+v.totals.streak+" day(s)**"+(next?"\n\nToday's door is ready to open!":"\n\n"+(v.currentDay===0?"The calendar opens on December 1.":v.currentDay>24?"This year's Advent event has ended.":"Today's door has already been claimed or missed."))).setFooter({text:"Use the calendar buttons to open a door."});
 }
 function installAdventFeatures(client,commands) {
 
