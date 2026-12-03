@@ -1308,12 +1308,7 @@ client.on("interactionCreate", async interaction => {
       if (!hasPermission(interaction, Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server to post the partnership panel." }); return; }
       const channel = interaction.options.getChannel("channel", true);
       const config = getSettings(interaction.guildId); config.partnerPanelChannelId = channel.id; await saveGuildSettings();
-      const panel = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partner with Altarfall")
-        .setDescription("Interested in becoming an official Altarfall partner? Open a private ticket using the button below. Our team will review your server and get back to you.")
-        .addFields({ name: "What to prepare", value: "• Your server name\n• A permanent Discord invite\n• A short description of your community\n• Any extra contact details" })
-        .setFooter({ text: "Altarfall Partnerships • Applications are reviewed by staff" });
-      const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("partner:open").setLabel("Apply for Partnership").setEmoji("🤝").setStyle(ButtonStyle.Primary));
-      await channel.send({ embeds: [panel], components: [row] });
+      await ensurePanel(interaction.guild, "partner", channel.id);
       await interaction.reply({ ...ephemeral, content: "Partnership application panel posted in <#" + channel.id + ">." });
       return;
     }
