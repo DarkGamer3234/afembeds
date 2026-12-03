@@ -305,10 +305,10 @@ function startDashboard(client, validatePayload) {
       if(staffRoleId&&guild.roles.cache.has(staffRoleId))overwrites.push({id:staffRoleId,allow:["ViewChannel","SendMessages","ReadMessageHistory","ManageMessages"]});
       const ticket=await guild.channels.create({name:"ticket-"+safe,type:0,parent:config.supportCategoryId||undefined,topic:"Website support ticket opened by "+member.user.tag+" ("+user.id+")",permissionOverwrites:overwrites});
       const recordId="web-"+Date.now()+"-"+user.id;
-      client.dashboardTickets()[recordId]={guildId:guild.id,userId:user.id,channelId:ticket.id,closed:false,createdAt:Date.now(),source:"website"};
+      client.dashboardTickets()[recordId]={guildId:guild.id,userId:user.id,channelId:ticket.id,closed:false,createdAt:Date.now(),source:"website",type:"support"};
       if(client.dashboardSaveSettings)await client.dashboardSaveSettings();
       const ping=staffRoleId&&guild.roles.cache.has(staffRoleId)?" <@&"+staffRoleId+">":"";
-      await ticket.send({content:"<@"+user.id+">"+ping,embeds:[{color:0xff9417,title:"Website support request: "+subject,description:message,footer:{text:"Opened from the Altarfall website"}}],allowedMentions:{users:[user.id],roles:staffRoleId?[staffRoleId]:[]}});
+      await ticket.send({content:"<@"+user.id+">"+ping,embeds:[{color:0xff9417,title:"🎫 Website Support Request",description:message,fields:[{name:"📌 Subject",value:subject},{name:"👤 Member",value:"<@"+user.id+">",inline:true},{name:"🟢 Status",value:"Open",inline:true},{name:"🧭 Next step",value:"Reply in this private channel. Staff can export a full transcript from the dashboard."}],footer:{text:"Altarfall Support • Opened from the member website"},timestamp:new Date().toISOString()}],allowedMentions:{users:[user.id],roles:staffRoleId?[staffRoleId]:[]}});
       res.json({ok:true,message:"Your support ticket has been opened: #"+ticket.name});
     }catch(e){res.status(400).json({error:e.message||"Could not open your support ticket."});}
   });
