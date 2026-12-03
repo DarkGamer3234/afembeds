@@ -409,17 +409,23 @@ function getSettings(guildId) {
   return guildSettings[guildId];
 }
 function makePartnerPanel() {
-  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partner with Altarfall")
-    .setDescription("Interested in becoming an official Altarfall partner? Open a private ticket using the button below. Our team will review your server and get back to you.")
-    .addFields({ name: "What to prepare", value: "• Your server name\n• A permanent Discord invite\n• A short description of your community\n• Any extra contact details" })
-    .setFooter({ text: "Altarfall Partnerships • Applications are reviewed by staff" })],
-    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("partner:open").setLabel("Apply for Partnership").setEmoji("🤝").setStyle(ButtonStyle.Primary))] };
+  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Become an Altarfall Partner")
+    .setDescription("Grow alongside Altarfall by applying for an official community partnership. Press the button below to open a private application ticket.")
+    .addFields(
+      { name: "📋 What you will need", value: "• Your server name\n• A permanent Discord invite\n• A clear description of your community\n• A contact method for our team", inline: true },
+      { name: "🔎 What happens next?", value: "Our partnership team will review your application in a private ticket. You can update your advert later using the **Update advert** button in that ticket.", inline: true }
+    ).setFooter({ text: "Altarfall Partnerships • Please submit genuine community details" })],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("partner:open").setLabel("Start partnership application").setEmoji("🤝").setStyle(ButtonStyle.Primary))] };
 }
 function makeTicketPanel() {
-  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Altarfall Support")
-    .setDescription("Need help? Press **Open a ticket** and our team will create a private support channel for you.")
-    .setFooter({ text: "Altarfall Support" })],
-    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:open").setLabel("Open a ticket").setEmoji("🎫").setStyle(ButtonStyle.Primary))] };
+  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Altarfall Support Centre")
+    .setDescription("Need help from the Altarfall team? Open a private support ticket and explain what you need. A member of staff will respond as soon as possible.")
+    .addFields(
+      { name: "🛠️ What can I ask about?", value: "Player support • Account issues • Reports • Questions • Other assistance", inline: true },
+      { name: "🔒 Your privacy", value: "Only you and authorised staff can view your ticket. Please do not share passwords or sensitive personal information.", inline: true },
+      { name: "📌 Before opening", value: "Please keep one ticket open at a time and include as much useful detail as possible." }
+    ).setFooter({ text: "Altarfall Support • Your conversation can be transcribed by staff" })],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:open").setLabel("Create support ticket").setEmoji("🎫").setStyle(ButtonStyle.Primary))] };
 }
 async function ensurePanel(guild, type, channelId) {
   if (!channelId) return;
@@ -842,11 +848,13 @@ client.on("interactionCreate", async interaction => {
       ]
     });
     const ticketId = interaction.id;
-    ticketRecords[ticketId] = { guildId: interaction.guildId, userId: interaction.user.id, channelId: ticket.id, closed: false };
+    ticketRecords[ticketId] = { guildId: interaction.guildId, userId: interaction.user.id, channelId: ticket.id, closed: false, createdAt: Date.now(), type: "support" };
     await saveGuildSettings();
     const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
     const ping = config.ticketPing && pingId ? " <@" + pingId + ">" : "";
-    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping + " <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">", embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Ticket").setDescription("Hello! Please describe the issue and our staff team will help you shortly.").setFooter({ text: "Altarfall Support" })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
+    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping + " <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">", embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Request Opened").setDescription("Welcome to your private Altarfall support ticket. Please explain the issue below and include any relevant details or screenshots. A staff member will be with you shortly.")
+      .addFields({ name: "👤 Ticket owner", value: "<@" + interaction.user.id + ">", inline: true }, { name: "📌 Status", value: "🟢 Open", inline: true }, { name: "🧭 Next step", value: "Send your message in this channel. Staff can review the conversation and export a full transcript when needed." })
+      .setFooter({ text: "Altarfall Support • Keep all updates in this ticket" }).setTimestamp()], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
     await interaction.editReply("Your private support ticket is open: <#" + ticket.id + ">."); return;
   }
 
