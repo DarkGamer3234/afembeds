@@ -29,7 +29,7 @@ function userTotals(user) {
 function currentDay() { const d=utcInfo();if(d.month<12)return 0;if(d.month>12||d.day>24)return 25;return d.day; }
 function viewFor(guildId,userId) {
   const c=config(guildId),u=getUser(guildId,userId),today=currentDay(),year=utcInfo().year,doors=[];
-  for(let day=1;day<=24;day++){const claim=u.days[dateKey(year,day)]||null;const state=claim?"claimed":day===today?"today":day<today?"missed":"locked";doors.push({day,state,reward:claim?{xp:claim.xp||0,snowflakes:claim.snowflakes||0,bonus:claim.bonus||"",streak:claim.streak||0}:null});}
+  for(let day=1;day<=24;day++){const claim=u.days[dateKey(year,day)]||null;const catchUp=today>=3&&today<=6&&day<=3;const state=claim?"claimed":day===today?"today":catchUp?"available":day<today?"missed":"locked";doors.push({day,state,reward:claim?{xp:claim.xp||0,snowflakes:claim.snowflakes||0,bonus:claim.bonus||"",streak:claim.streak||0}:null});}
   return {enabled:!!c.enabled,year,currentDay:today,doors,totals:userTotals(u)};
 }
 function rewardText(c) {
@@ -42,17 +42,19 @@ function rewardText(c) {
 async function claimDoor(client,guild,userId,requestedDay) {
   const c=config(guild.id);if(!c.enabled)throw new Error("The Advent Calendar is not enabled on this server.");
   const d=utcInfo(),today=currentDay();if(today<1||today>24)throw new Error("The Advent Calendar doors open from December 1 to December 24.");
-  if(requestedDay!==today){if(requestedDay>today)throw new Error("That door is still locked. Come back on December "+requestedDay+"!");const old=getUser(guild.id,userId).days[dateKey(d.year,requestedDay)];if(old)return {alreadyClaimed:true,claim:old,message:rewardText(old)};throw new Error("That door has closed. Advent doors can only be claimed on their day.");}
-  const lock=guild.id+":"+userId+":"+dateKey(d.year,today);if(inFlight.has(lock))throw new Error("Your Advent reward is already being processed. Try again in a moment.");inFlight.add(lock);
+  if(!Number.isInteger(requestedDay)||requestedDay<1||requestedDay>24)throw new Error("That Advent door is invalid.");
+  const catchUpAllowed=today>=3&&today<=6&&requestedDay>=1&&requestedDay<=3;
+  if(requestedDay!==today&&!catchUpAllowed){if(requestedDay>today)throw new Error("That door is still locked. Come back on December "+requestedDay+"!");const old=getUser(guild.id,userId).days[dateKey(d.year,requestedDay)];if(old)return {alreadyClaimed:true,claim:old,message:rewardText(old)};throw new Error("That door has closed. The catch-up period for doors 1–3 ends after Sunday, December 6.");}
+  const lock=guild.id+":"+userId+":"+dateKey(d.year,requestedDay);if(inFlight.has(lock))throw new Error("Your Advent reward is already being processed. Try again in a moment.");inFlight.add(lock);
   try {
-    const u=getUser(guild.id,userId),key=dateKey(d.year,today);if(u.days[key])return {alreadyClaimed:true,claim:u.days[key],message:rewardText(u.days[key])};
-    const yesterday=today>1?u.days[dateKey(d.year,today-1)]:null,streak=yesterday?(yesterday.streak||1)+1:1;
-    let xp=50+today*5,snowflakes=3+(today%5),bonus="";
+    const u=getUser(guild.id,userId),key=dateKey(d.year,requestedDay);if(u.days[key])return {alreadyClaimed:true,claim:u.days[key],message:rewardText(u.days[key])};
+    const yesterday=requestedDay>1?u.days[dateKey(d.year,requestedDay-1)]:null,streak=yesterday?(yesterday.streak||1)+1:1;
+    let xp=50+requestedDay*5,snowflakes=3+(requestedDay%5),bonus="";
     if(Math.random()<0.18){const extra=50+Math.floor(Math.random()*76);xp+=extra;bonus="Lucky snowstorm! +"+extra+" bonus XP.";}
     const streakBonus=streak%7===0?100:0;if(streakBonus){xp+=streakBonus;snowflakes+=15;}
-    const completion=today===24&&Array.from({length:23},(_,i)=>u.days[dateKey(d.year,i+1)]).every(Boolean),completionBonus=completion?500:0;
+    const completion=requestedDay===24&&Array.from({length:23},(_,i)=>u.days[dateKey(d.year,i+1)]).every(Boolean),completionBonus=completion?500:0;
     if(completion){xp+=completionBonus;snowflakes+=100;}
-    const claim={day:today,xp,snowflakes,bonus,streak,streakBonus,completionBonus,claimedAt:Date.now()};
+    const claim={day:requestedDay,xp,snowflakes,bonus,streak,streakBonus,completionBonus,claimedAt:Date.now()};
     const award=await client.dashboardAwardXp(guild,userId,xp,"Advent Calendar");
     u.days[key]=claim;await save();
     return {alreadyClaimed:false,claim,award,message:rewardText(claim)};
@@ -60,7 +62,7 @@ async function claimDoor(client,guild,userId,requestedDay) {
 }
 function makePanel() {
   const embed=new EmbedBuilder().setColor(0xff9417).setTitle("🎄 Altarfall Advent Calendar")
-    .setDescription("**24 doors. 24 days. Daily surprises.**\n\nOpen the door for today's date to earn XP towards your Altarfall level, collect ❄️ snowflakes, and discover surprise bonuses. Keep a streak going for extra rewards!\n\n**How it works**\n• One door can be claimed per day.\n• Doors only open on their matching date.\n• Every claim gives XP and snowflakes.\n• 7-day streaks and completing all 24 days unlock bonus rewards.")
+    .setDescription("**24 doors. 24 days. Daily surprises.**\n\nOpen today's door to earn XP towards your Altarfall level, collect ❄️ snowflakes, and discover surprise bonuses. Doors 1–3 have a special catch-up window through Sunday, December 6. Keep a streak going for extra rewards!\n\n**How it works**\n• One door can be claimed per day.\n• Doors only open on their matching date.\n• Every claim gives XP and snowflakes.\n• 7-day streaks and completing all 24 days unlock bonus rewards.")
     .setFooter({text:"Altarfall • Advent event • December 1–24"});
   const rows=[];for(let i=1;i<=24;i+=5)rows.push(new ActionRowBuilder().addComponents(...Array.from({length:Math.min(5,25-i)},(_,j)=>new ButtonBuilder().setCustomId("advent:door:"+(i+j)).setLabel(String(i+j).padStart(2,"0")).setEmoji("🎁").setStyle(ButtonStyle.Secondary))));
   return {embeds:[embed],components:rows};
@@ -77,7 +79,7 @@ function installAdventFeatures(client,commands) {
     .addSubcommand(s=>s.setName("leaderboard").setDescription("Show the top snowflake collectors.")));
   client.once("clientReady",()=>load().catch(console.error));
   client.dashboardAdventView=(guildId,userId)=>viewFor(guildId,userId);
-  client.dashboardAdventClaim=async(guildId,userId)=>claimDoor(client,await client.guilds.fetch(guildId),userId,currentDay());
+  client.dashboardAdventClaim=async(guildId,userId,day)=>claimDoor(client,await client.guilds.fetch(guildId),userId,Number(day));
   client.dashboardAdventConfigure=async(guildId,channelId)=>{
     const guild=await client.guilds.fetch(guildId),channel=await guild.channels.fetch(channelId);
     if(!channel?.isTextBased()||!channel.send)throw new Error("Choose a text channel the bot can send messages in.");
