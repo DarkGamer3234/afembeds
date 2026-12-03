@@ -251,3 +251,7 @@ Bulk messages are sent sequentially with a delay; members with closed DMs are co
 
 ## DM inbox
 The owner dashboard includes a **DM inbox** for private messages sent directly to Rux. It records incoming DMs from the time this feature is deployed, stores up to 500 messages per user, and lets authorised dashboard users read and reply. Existing Discord DMs are not imported or backfilled. Give staff the separate **DM inbox** dashboard permission only if they should be able to read and reply to private member messages.
+
+
+## Advent Calendar
+Install the 24-day Advent Calendar with `/advent setup channel:#channel`. Members can open one door per day from December 1–24 in Discord or the Discord-verified website member area. Rewards add XP to the existing Altarfall rank system, award collectible snowflakes, and include random surprise XP, 7-day streak bonuses and a full-calendar completion bonus. Use `/advent status`, `/advent leaderboard` and `/advent disable` to manage or view the event. Claims are stored in `advent-data.json`; XP remains in `xp-data.json`.
