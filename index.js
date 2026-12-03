@@ -366,6 +366,36 @@ async function saveGuildSettings() {
   await fs.writeFile(temp, JSON.stringify({ settings: guildSettings, tickets: ticketRecords }, null, 2), "utf8");
   await fs.rename(temp, SETTINGS_FILE);
 }
+async function collectTicketTranscript(channel) {
+  const collected = [];
+  let before;
+  while (true) {
+    const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    if (!batch.size) break;
+    collected.push(...batch.values());
+    before = batch.last().id;
+    if (batch.size < 100) break;
+  }
+  return collected.sort((a,b) => a.createdTimestamp-b.createdTimestamp).map(m => ({
+    author: m.author?.tag || "Unknown",
+    userId: m.author?.id || "",
+    content: m.content || "",
+    createdAt: m.createdTimestamp,
+    attachments: [...m.attachments.values()].map(a => ({ name: a.name || "Attachment", url: a.url }))
+  }));
+}
+function makePartnershipApplicationEmbed(submission) {
+  return new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partnership Application")
+    .setDescription("Review the server details below. The applicant can update their advert using the button in this ticket.")
+    .addFields(
+      { name: "🌐 Server", value: String(submission.serverName || "Not provided").slice(0, 256) },
+      { name: "🔗 Invite", value: String(submission.invite || "Not provided").slice(0, 1024) },
+      { name: "📝 Description", value: String(submission.description || "Not provided").slice(0, 1024) },
+      { name: "📬 Contact / extra details", value: String(submission.contact || "Not provided").slice(0, 1024) },
+      { name: "👤 Applicant", value: "<@" + submission.userId + ">", inline: true },
+      { name: "📌 Status", value: String(submission.status || "pending").toUpperCase(), inline: true }
+    ).setFooter({ text: "Altarfall Partnerships • Use Update advert to edit your details" }).setTimestamp();
+}
 function getSettings(guildId) {
   const defaults = {
     partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerAnnouncementChannelId: "", partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
@@ -824,8 +854,9 @@ client.on("interactionCreate", async interaction => {
     const ticketId = interaction.customId.split(":")[2], record = ticketRecords[ticketId];
     if (!record || record.channelId !== interaction.channelId) { await interaction.reply({ content: "Ticket not found.", flags: MessageFlags.Ephemeral }); return; }
     if (interaction.user.id !== record.userId && !hasModRole(interaction) && !interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ content: "Only the ticket owner or staff can close this ticket.", flags: MessageFlags.Ephemeral }); return; }
+    record.transcript = await collectTicketTranscript(interaction.channel);
     record.closed = true; record.closedAt = Date.now(); await saveGuildSettings();
-    await interaction.reply("🔒 Ticket closing in 5 seconds.");
+    await interaction.reply("🔒 Ticket transcript saved. This ticket will be deleted in 5 seconds.");
     setTimeout(() => interaction.channel?.delete("Support ticket closed").catch(() => {}), 5000); return;
   }
 
@@ -894,23 +925,18 @@ client.on("interactionCreate", async interaction => {
       ]
     });
     const submissionId = interaction.id;
-    const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partnership Application")
-      .addFields(
-        { name: "Server", value: serverName },
-        { name: "Invite", value: invite },
-        { name: "Description", value: description },
-        { name: "Contact / extra details", value: contact },
-        { name: "Applicant", value: interaction.user.tag + " (" + interaction.user.id + ")" },
-        { name: "Status", value: "Pending staff review" }
-      ).setTimestamp();
+    const submission = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", ticketChannelId: ticket.id, guildId: interaction.guildId, createdAt: Date.now() };
+    const embed = makePartnershipApplicationEmbed(submission);
     const closeRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("partner:edit:" + submissionId).setLabel("Update advert").setEmoji("✏️").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("partner:close:" + submissionId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Secondary)
     );
     const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
     const alreadyPinged = embed.data?.description?.includes("<@" + pingId + ">") || false;
     const ping = config.ticketPing && pingId && !alreadyPinged ? " <@" + pingId + ">" : "";
-    await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">" + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
-    partnershipSubmissions[submissionId] = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", ticketChannelId: ticket.id, guildId: interaction.guildId };
+    const ticketMessage = await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">" + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
+    submission.ticketMessageId = ticketMessage.id;
+    partnershipSubmissions[submissionId] = submission;
     await savePartnerships();
     const reviewChannelId = config.reviewChannelId || PARTNERSHIP_REVIEW_CHANNEL_ID;
     if (reviewChannelId) {
@@ -930,6 +956,60 @@ client.on("interactionCreate", async interaction => {
     return;
   }
 
+  if (interaction.isButton() && interaction.customId.startsWith("partner:edit:")) {
+    const submissionId = interaction.customId.split(":")[2];
+    const submission = partnershipSubmissions[submissionId];
+    if (!submission || submission.ticketChannelId !== interaction.channelId || submission.userId !== interaction.user.id) {
+      await interaction.reply({ content: "Only the applicant can update this partnership advert.", flags: MessageFlags.Ephemeral }); return;
+    }
+    const modal = new ModalBuilder().setCustomId("partner:edit-submit:" + submissionId).setTitle("Update partnership advert");
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("server_name").setLabel("Server name").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100).setValue(String(submission.serverName || "").slice(0,100))),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("invite").setLabel("Permanent Discord invite").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(200).setValue(String(submission.invite || "").slice(0,200))),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("description").setLabel("Server advert / description").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000).setValue(String(submission.description || "").slice(0,1000))),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("contact").setLabel("Contact / extra details").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(300).setValue(String(submission.contact || "").slice(0,300)))
+    );
+    await interaction.showModal(modal); return;
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId.startsWith("partner:edit-submit:")) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const submissionId = interaction.customId.split(":")[2];
+    const submission = partnershipSubmissions[submissionId];
+    if (!submission || submission.userId !== interaction.user.id || submission.guildId !== interaction.guildId) throw new Error("You cannot edit this partnership application.");
+    const serverName = interaction.fields.getTextInputValue("server_name").trim();
+    const invite = interaction.fields.getTextInputValue("invite").trim();
+    const description = interaction.fields.getTextInputValue("description").trim();
+    const contact = interaction.fields.getTextInputValue("contact").trim() || "Not provided";
+    if (!serverName || !description || !isAllowedInvite(invite)) throw new Error("Enter a server name, description and a valid HTTPS Discord invite.");
+    Object.assign(submission, { serverName, invite, description, contact, updatedAt: Date.now() });
+    await savePartnerships();
+    const updatedEmbed = makePartnershipApplicationEmbed(submission);
+    const ticketChannel = await interaction.guild.channels.fetch(submission.ticketChannelId).catch(() => null);
+    if (ticketChannel?.isTextBased()) {
+      const original = submission.ticketMessageId ? await ticketChannel.messages.fetch(submission.ticketMessageId).catch(() => null) : null;
+      if (original) await original.edit({ embeds: [updatedEmbed] });
+    }
+    if (submission.reviewChannelId && submission.reviewMessageId) {
+      const reviewChannel = await interaction.guild.channels.fetch(submission.reviewChannelId).catch(() => null);
+      const reviewMessage = reviewChannel?.isTextBased() ? await reviewChannel.messages.fetch(submission.reviewMessageId).catch(() => null) : null;
+      if (reviewMessage) await reviewMessage.edit({ embeds: [updatedEmbed] });
+    }
+    if (submission.status === "approved" && submission.announcementChannelId && submission.announcementMessageId) {
+      const announcementChannel = await interaction.guild.channels.fetch(submission.announcementChannelId).catch(() => null);
+      const announcementMessage = announcementChannel?.isTextBased() ? await announcementChannel.messages.fetch(submission.announcementMessageId).catch(() => null) : null;
+      if (announcementMessage) {
+        const announcement = new EmbedBuilder().setColor(0xff9417).setTitle("🤝 New Partnership: " + serverName.slice(0,240))
+          .setDescription(description.slice(0,3500) + "\n\n**Join our partner:** " + invite)
+          .addFields({ name: "🌐 Community", value: "[" + serverName.replace(/[\[\]]/g,"") + "](" + invite + ")" })
+          .setFooter({ text: "Altarfall • Partnerships" }).setTimestamp();
+        await announcementMessage.edit({ embeds: [announcement] });
+      }
+    }
+    await interaction.editReply("✅ Your partnership details have been updated in the ticket and staff review. " + (submission.status === "approved" ? "The published advert has also been updated where it was linked." : ""));
+    return;
+  }
+
   if (interaction.isButton() && interaction.customId.startsWith("partner:close:")) {
     const submissionId = interaction.customId.split(":")[2];
     const submission = partnershipSubmissions[submissionId];
@@ -941,7 +1021,9 @@ client.on("interactionCreate", async interaction => {
     if (!isApplicant && !isStaff) {
       await interaction.reply({ content: "Only the applicant or staff can close this ticket.", flags: MessageFlags.Ephemeral }); return;
     }
-    await interaction.reply({ content: "🔒 This partnership ticket will be deleted in 5 seconds." });
+    submission.transcript = await collectTicketTranscript(interaction.channel);
+    submission.closed = true; submission.closedAt = Date.now(); await savePartnerships();
+    await interaction.reply({ content: "🔒 Partnership transcript saved. This ticket will be deleted in 5 seconds." });
     setTimeout(() => interaction.channel?.delete("Partnership ticket closed by " + interaction.user.tag).catch(() => {}), 5000);
     return;
   }
@@ -978,8 +1060,9 @@ client.on("interactionCreate", async interaction => {
           .setDescription(String(submission.description || "").slice(0, 3500) + "\n\n**Join our partner:** " + String(submission.invite || ""))
           .addFields({ name: "🌐 Community", value: "[" + String(submission.serverName || "Partner").replace(/[\[\]]/g, "") + "](" + String(submission.invite || "") + ")" })
           .setFooter({ text: "Altarfall • Partnerships" }).setTimestamp();
-        await announcementChannel.send({ content: ping || undefined, embeds: [announcement], allowedMentions: ping ? { users: [pingId] } : { parse: [] } });
+        const announcementMessage = await announcementChannel.send({ content: ping || undefined, embeds: [announcement], allowedMentions: ping ? { users: [pingId] } : { parse: [] } });
         submission.announcementChannelId = announcementChannel.id;
+        submission.announcementMessageId = announcementMessage.id;
         await savePartnerships();
       } else {
         console.warn("Partnership approved but no valid announcement channel is configured for guild " + interaction.guildId);
