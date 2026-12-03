@@ -381,7 +381,8 @@ async function collectTicketTranscript(channel) {
     userId: m.author?.id || "",
     content: m.content || "",
     createdAt: m.createdTimestamp,
-    attachments: [...m.attachments.values()].map(a => ({ name: a.name || "Attachment", url: a.url }))
+    attachments: [...m.attachments.values()].map(a => ({ name: a.name || "Attachment", url: a.url })),
+    embeds: m.embeds.map(e => ({ title: e.title || "", description: e.description || "", fields: (e.fields || []).map(f => ({ name: f.name, value: f.value })) }))
   }));
 }
 function makePartnershipApplicationEmbed(submission) {
@@ -433,17 +434,18 @@ async function ensurePanel(guild, type, channelId) {
   const messageKey = type === "partner" ? "partnerPanelMessageId" : "ticketPanelMessageId";
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !channel.send) { console.warn(type + " panel channel unavailable: " + channelId); return; }
+  const panelPayload = type === "partner" ? makePartnerPanel() : makeTicketPanel();
   if (config[messageKey]) {
     const saved = await channel.messages.fetch(config[messageKey]).catch(() => null);
-    if (saved && saved.author.id === client.user.id) return;
+    if (saved && saved.author.id === client.user.id) { await saved.edit(panelPayload); return; }
     delete config[messageKey];
   }
   const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
   const customId = type === "partner" ? "partner:open" : "ticket:open";
   const existing = recent?.find(m => m.author.id === client.user.id && m.components?.some(row => row.components?.some(c => c.customId === customId)));
-  if (existing) config[messageKey] = existing.id;
+  if (existing) { await existing.edit(panelPayload); config[messageKey] = existing.id; }
   else {
-    const posted = await channel.send(type === "partner" ? makePartnerPanel() : makeTicketPanel());
+    const posted = await channel.send(panelPayload);
     config[messageKey] = posted.id;
   }
   await saveGuildSettings();
