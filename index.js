@@ -943,7 +943,7 @@ client.on("interactionCreate", async interaction => {
     const pingId = config.partnerPingUserId || "";
     const alreadyPinged = embed.data?.description?.includes("<@" + pingId + ">") || false;
     const ping = config.ticketPing && pingId && !alreadyPinged ? " <@" + pingId + ">" : "";
-    const ticketMessage = await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">" + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: config.staffRoleId ? [config.staffRoleId] : [] } });
+    const ticketMessage = await ticket.send({ content: "<@" + interaction.user.id + ">" + (config.staffRoleId ? " <@&" + config.staffRoleId + ">" : "") + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: config.staffRoleId ? [config.staffRoleId] : [] } });
     submission.ticketMessageId = ticketMessage.id;
     partnershipSubmissions[submissionId] = submission;
     await savePartnerships();
