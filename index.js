@@ -35,7 +35,7 @@ const DEFAULT_PARTNER_PANEL_CHANNEL_ID = "1568297687453925416";
 const DEFAULT_PARTNER_PING_USER_ID = "1568283817834188803";
 const SETTINGS_FILE = path.join(__dirname, "guild-settings.json");
 const BOT_PROFILE_FILE = path.join(__dirname, "bot-profile.json");
-let botProfile = { status: "online", activityType: "Watching", activity: "over Altarfall", description: "Rux — the Altarfall community bot." };
+let botProfile = { status: "online", activityType: "Watching", activity: "your server", description: "Rux — your community bot." };
 let guildSettings = {};
 let ticketRecords = {};
 const AUTOMOD_SPAM_LIMIT = Math.max(3, Math.min(10, Number(process.env.AUTOMOD_SPAM_LIMIT || 5)));
@@ -333,6 +333,7 @@ async function importArcaneForGuild(guildId) {
   await saveXpRecords();
   return { imported, kept, total: imported + kept };
 }
+function serverName(guild) { return guild?.name || "your server"; }
 function makeRankEmbed(guild, user, record) {
   const needed = xpNeededForNextLevel(record.level);
   const progress = Math.min(record.progressXp || 0, needed);
@@ -345,7 +346,7 @@ function makeRankEmbed(guild, user, record) {
       { name: "Total XP", value: Number(record.xp).toLocaleString("en-GB"), inline: true },
       { name: "Messages", value: Number(record.messageCount || 0).toLocaleString("en-GB"), inline: true },
       { name: "Next level", value: bar + "\n" + progress + " / " + needed + " new XP", inline: false }
-    ).setFooter({ text: "Altarfall XP • Imported Arcane totals are preserved" });
+    ).setFooter({ text: serverName(guild) + " XP • Imported Arcane totals are preserved" });
 }
 
 async function loadWarnings() {
@@ -409,23 +410,23 @@ function getSettings(guildId) {
   guildSettings[guildId] = { ...defaults, ...(guildSettings[guildId] || {}) };
   return guildSettings[guildId];
 }
-function makePartnerPanel() {
-  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Become an Altarfall Partner")
-    .setDescription("Grow alongside Altarfall by applying for an official community partnership. Press the button below to open a private application ticket.")
+function makePartnerPanel(guild) {
+  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Become a " + serverName(guild) + " Partner")
+    .setDescription("Grow alongside " + serverName(guild) + " by applying for an official community partnership. Press the button below to open a private application ticket.")
     .addFields(
       { name: "📋 What you will need", value: "• Your server name\n• A permanent Discord invite\n• A clear description of your community\n• A contact method for our team", inline: true },
       { name: "🔎 What happens next?", value: "Our partnership team will review your application in a private ticket. You can update your advert later using the **Update advert** button in that ticket.", inline: true }
-    ).setFooter({ text: "Altarfall Partnerships • Please submit genuine community details" })],
+    ).setFooter({ text: serverName(guild) + " Partnerships • Please submit genuine community details" })],
     components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("partner:open").setLabel("Start partnership application").setEmoji("🤝").setStyle(ButtonStyle.Primary))] };
 }
-function makeTicketPanel() {
-  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Altarfall Support Centre")
-    .setDescription("Need help from the Altarfall team? Open a private support ticket and explain what you need. A member of staff will respond as soon as possible.")
+function makeTicketPanel(guild) {
+  return { embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 " + serverName(guild) + " Support Centre")
+    .setDescription("Need help from the " + serverName(guild) + " team? Open a private support ticket and explain what you need. A member of staff will respond as soon as possible.")
     .addFields(
       { name: "🛠️ What can I ask about?", value: "Player support • Account issues • Reports • Questions • Other assistance", inline: true },
       { name: "🔒 Your privacy", value: "Only you and authorised staff can view your ticket. Please do not share passwords or sensitive personal information.", inline: true },
       { name: "📌 Before opening", value: "Please keep one ticket open at a time and include as much useful detail as possible." }
-    ).setFooter({ text: "Altarfall Support • Your conversation can be transcribed by staff" })],
+    ).setFooter({ text: serverName(guild) + " Support • Your conversation can be transcribed by staff" })],
     components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:open").setLabel("Create support ticket").setEmoji("🎫").setStyle(ButtonStyle.Primary))] };
 }
 async function ensurePanel(guild, type, channelId) {
@@ -434,7 +435,7 @@ async function ensurePanel(guild, type, channelId) {
   const messageKey = type === "partner" ? "partnerPanelMessageId" : "ticketPanelMessageId";
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !channel.send) { console.warn(type + " panel channel unavailable: " + channelId); return; }
-  const panelPayload = type === "partner" ? makePartnerPanel() : makeTicketPanel();
+  const panelPayload = type === "partner" ? makePartnerPanel(guild) : makeTicketPanel(guild);
   if (config[messageKey]) {
     const saved = await channel.messages.fetch(config[messageKey]).catch(() => null);
     if (saved && saved.author.id === client.user.id) { await saved.edit(panelPayload); return; }
@@ -452,7 +453,7 @@ async function ensurePanel(guild, type, channelId) {
 }
 function settingsEmbed(guildId) {
   const x = getSettings(guildId);
-  return new EmbedBuilder().setColor(0xff8c00).setTitle("⚙️ Altarfall Bot Settings")
+  return new EmbedBuilder().setColor(0xff8c00).setTitle("⚙️ " + serverName(client.guilds.cache.get(guildId)) + " Bot Settings")
     .setDescription("Use the buttons to toggle features or edit channel, role and ping IDs. Changes save automatically.")
     .addFields(
       { name: "Partnership auto-panel", value: x.partnerAutoPanel ? "🟢 Enabled" : "🔴 Disabled", inline: true },
@@ -476,7 +477,7 @@ function settingsEmbed(guildId) {
       { name: "Custom blocked words", value: String((x.customBadWords || []).length), inline: true },
       { name: "Level-up announcements", value: x.levelUpAnnouncements ? "🟢 Enabled" : "🔴 Disabled", inline: true },
       { name: "Level-up channel", value: x.levelUpChannelId ? "<#" + x.levelUpChannelId + ">" : "Same channel as the message", inline: true }
-    ).setFooter({ text: "Altarfall • Per-server settings" });
+    ).setFooter({ text: serverName(client.guilds.cache.get(guildId)) + " • Per-server settings" });
 }
 function settingsRows() {
   return [
@@ -854,9 +855,9 @@ client.on("interactionCreate", async interaction => {
     await saveGuildSettings();
     const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
     const ping = config.ticketPing && pingId ? " <@" + pingId + ">" : "";
-    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping + " <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">", embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Request Opened").setDescription("Welcome to your private Altarfall support ticket. Please explain the issue below and include any relevant details or screenshots. A staff member will be with you shortly.")
+    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping + " <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">", embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Request Opened").setDescription("Welcome to your private " + serverName(interaction.guild) + " support ticket. Please explain the issue below and include any relevant details or screenshots. A staff member will be with you shortly.")
       .addFields({ name: "👤 Ticket owner", value: "<@" + interaction.user.id + ">", inline: true }, { name: "📌 Status", value: "🟢 Open", inline: true }, { name: "🧭 Next step", value: "Send your message in this channel. Staff can review the conversation and export a full transcript when needed." })
-      .setFooter({ text: "Altarfall Support • Keep all updates in this ticket" }).setTimestamp()], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
+      .setFooter({ text: serverName(interaction.guild) + " Support • Keep all updates in this ticket" }).setTimestamp()], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
     await interaction.editReply("Your private support ticket is open: <#" + ticket.id + ">."); return;
   }
 
@@ -902,7 +903,7 @@ client.on("interactionCreate", async interaction => {
     return;
   }
   if (interaction.isButton() && interaction.customId === "partner:open") {
-    const modal = new ModalBuilder().setCustomId("partner:application").setTitle("Altarfall Partnership Application");
+    const modal = new ModalBuilder().setCustomId("partner:application").setTitle(serverName(interaction.guild) + " Partnership Application");
     const server = new TextInputBuilder().setCustomId("server_name").setLabel("Server name").setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(true);
     const invite = new TextInputBuilder().setCustomId("invite").setLabel("Permanent Discord invite").setStyle(TextInputStyle.Short).setMaxLength(200).setRequired(true);
     const description = new TextInputBuilder().setCustomId("description").setLabel("Tell us about your server").setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true);
@@ -919,7 +920,7 @@ client.on("interactionCreate", async interaction => {
     const description = interaction.fields.getTextInputValue("description").trim();
     const contact = interaction.fields.getTextInputValue("contact")?.trim() || "Not provided";
     if (!isAllowedInvite(invite)) throw new Error("Please provide a valid HTTPS Discord invite (discord.gg or discord.com/invite).");
-    if (!interaction.guild) throw new Error("Submit partnership applications inside the Altarfall server.");
+    if (!interaction.guild) throw new Error("Submit partnership applications inside " + serverName(interaction.guild) + ".");
     const safeName = serverName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 35) || "application";
     const config = getSettings(interaction.guildId);
     const ticket = await interaction.guild.channels.create({
@@ -1104,7 +1105,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "embed") {
-      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use this command." }); return; }
+      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated " + serverName(interaction.guild) + " staff role to use this command." }); return; }
       await interaction.deferReply(ephemeral);
       const channel = interaction.options.getChannel("channel", true);
       const title = interaction.options.getString("title", true);
@@ -1162,7 +1163,7 @@ client.on("interactionCreate", async interaction => {
 
 
     if (interaction.commandName === "importxp") {
-      if (!interaction.guild || !interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server and must run this inside Altarfall." }); return; }
+      if (!interaction.guild || !interaction.memberPermissions?.has(Permissions.ManageGuild)) { await interaction.reply({ ...ephemeral, content: "You need Manage Server and must run this inside " + serverName(interaction.guild) + "." }); return; }
       if (xpRecords.importedGuilds[interaction.guildId]) { await interaction.reply({ ...ephemeral, content: "Arcane XP has already been imported into this server." }); return; }
       const parsed = JSON.parse(await fs.readFile(ARCANE_IMPORT_FILE, "utf8"));
       const existing = parsed.levels.filter(entry => xpRecords.members[xpKey(interaction.guildId, String(entry.userId))]).length;
@@ -1175,7 +1176,7 @@ client.on("interactionCreate", async interaction => {
       return;
     }
     if (interaction.commandName === "rank") {
-      if (!interaction.guild) throw new Error("Use this command inside Altarfall.");
+      if (!interaction.guild) throw new Error("Use this command inside " + serverName(interaction.guild) + ".");
       const user = interaction.options.getUser("user") || interaction.user;
       const record = getXpRecord(interaction.guildId, user.id);
       await interaction.reply({ embeds: [makeRankEmbed(interaction.guild, user, record)], ...ephemeral }); return;
