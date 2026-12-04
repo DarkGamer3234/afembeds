@@ -57,7 +57,7 @@ const commands = [
     .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addAttachmentOption(o => o.setName("json").setDescription("JSON message or embed file").setRequired(true)),
 
-  new SlashCommandBuilder().setName("embed").setDescription("Create and send a custom Altarfall embed.")
+  new SlashCommandBuilder().setName("embed").setDescription("Create and send a custom server embed.")
     .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addStringOption(o => o.setName("title").setDescription("Embed title").setMaxLength(256).setRequired(true))
     .addStringOption(o => o.setName("description").setDescription("Embed description").setMaxLength(4000).setRequired(true))
@@ -81,7 +81,7 @@ const commands = [
   new SlashCommandBuilder().setName("partner").setDescription("Partnership applications and announcements.")
     .addSubcommand(s => s.setName("panel").setDescription("Staff: post the partnership application panel.")
       .addChannelOption(o => o.setName("channel").setDescription("Where to post the application panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)))
-    .addSubcommand(s => s.setName("submit").setDescription("Submit your server for an Altarfall partnership.")
+    .addSubcommand(s => s.setName("submit").setDescription("Submit your server for a partnership.")
       .addStringOption(o => o.setName("server_name").setDescription("Your server name").setMaxLength(100).setRequired(true))
       .addStringOption(o => o.setName("invite").setDescription("Permanent Discord invite").setMaxLength(200).setRequired(true))
       .addStringOption(o => o.setName("description").setDescription("Tell us about your server").setMaxLength(1000).setRequired(true))
@@ -114,7 +114,7 @@ const commands = [
 
   new SlashCommandBuilder().setName("warns").setDescription("View your warnings or a member’s warnings.")
     .addUserOption(o => o.setName("user").setDescription("Member to check (staff only)").setRequired(false)),
-  new SlashCommandBuilder().setName("settings").setDescription("Open the Altarfall bot settings panel."),
+  new SlashCommandBuilder().setName("settings").setDescription("Open the bot settings panel."),
   new SlashCommandBuilder().setName("ticket").setDescription("Ticket system.")
     .addSubcommand(s => s.setName("panel").setDescription("Post a support ticket panel.")
       .addChannelOption(o => o.setName("channel").setDescription("Where to post the ticket panel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))),
@@ -137,7 +137,7 @@ const commands = [
     .addStringOption(o => o.setName("choices").setDescription("Separate 2–10 choices with commas").setMaxLength(900).setRequired(true))
     .addChannelOption(o => o.setName("channel").setDescription("Where to post (defaults to this channel)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)),
 
-  new SlashCommandBuilder().setName("announce").setDescription("Post a clean Altarfall announcement.")
+  new SlashCommandBuilder().setName("announce").setDescription("Post a clean server announcement.")
     .setDefaultMemberPermissions(Permissions.ManageGuild)
     .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addStringOption(o => o.setName("title").setDescription("Announcement title").setMaxLength(256).setRequired(true))
@@ -168,7 +168,7 @@ const commands = [
   new SlashCommandBuilder().setName("importxp").setDescription("Import the supplied Arcane XP leaderboard (one-time, Manage Server)."),
   new SlashCommandBuilder().setName("rank").setDescription("View your XP and level, or another member's.")
     .addUserOption(o => o.setName("user").setDescription("Member to check")),
-  new SlashCommandBuilder().setName("leaderboard").setDescription("Show the top 10 Altarfall XP members."),
+  new SlashCommandBuilder().setName("leaderboard").setDescription("Show the top 10 server XP members."),
   new SlashCommandBuilder().setName("botprofile").setDescription("View or configure Rux's status and activity.")
     .addSubcommand(s => s.setName("view").setDescription("View Rux's current status and description."))
     .addSubcommand(s => s.setName("set").setDescription("Change Rux's status, activity and displayed description.")
@@ -180,7 +180,7 @@ const commands = [
         { name: "Listening", value: "Listening" }, { name: "Competing", value: "Competing" }))
       .addStringOption(o => o.setName("activity").setDescription("Activity text").setMaxLength(128).setRequired(true))
       .addStringOption(o => o.setName("description").setDescription("Description shown by /botprofile view").setMaxLength(400).setRequired(true))),
-  new SlashCommandBuilder().setName("help").setDescription("Show all Altarfall bot commands.")
+  new SlashCommandBuilder().setName("help").setDescription("Show all bot commands.")
 ];
 
 installCommunityFeatures(client, commands);
@@ -339,7 +339,7 @@ function makeRankEmbed(guild, user, record) {
   const progress = Math.min(record.progressXp || 0, needed);
   const filled = Math.round((progress / needed) * 12);
   const bar = "🟧".repeat(filled) + "⬛".repeat(12 - filled);
-  return new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 " + user.username + "'s Altarfall Rank")
+  return new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 " + user.username + "'s " + serverName(guild) + " Rank")
     .setThumbnail(user.displayAvatarURL({ size: 256 }))
     .addFields(
       { name: "Level", value: String(record.level), inline: true },
@@ -396,7 +396,7 @@ function makePartnershipApplicationEmbed(submission) {
       { name: "📬 Contact / extra details", value: String(submission.contact || "Not provided").slice(0, 1024) },
       { name: "👤 Applicant", value: "<@" + submission.userId + ">", inline: true },
       { name: "📌 Status", value: String(submission.status || "pending").toUpperCase(), inline: true }
-    ).setFooter({ text: "Altarfall Partnerships • Use Update advert to edit your details" }).setTimestamp();
+    ).setFooter({ text: serverName(client.guilds.cache.get(submission.guildId)) + " Partnerships • Use Update advert to edit your details" }).setTimestamp();
 }
 function getSettings(guildId) {
   const defaults = {
@@ -532,7 +532,7 @@ function giveawayEmbed(g) {
       "\n\n🏆 **Winners:** " + g.winnerCount + "\n👥 **Entries:** " + new Set(g.entries || []).size +
       "\n⏰ **" + (g.ended ? "Ended" : "Ends") + ":** <t:" + Math.floor((g.ended ? g.endedAt : g.endsAt) / 1000) + ":R>" +
       (g.winners && g.winners.length ? "\n\n🎊 **Winner(s):** " + g.winners.map(id => "<@" + id + ">").join(", ") : ""))
-    .setFooter({ text: "Altarfall Giveaways • Message ID: " + g.messageId });
+    .setFooter({ text: serverName(client.guilds.cache.get(g.guildId)) + " Giveaways • Message ID: " + g.messageId });
 }
 function giveawayButtons(messageId, disabled) {
   return new ActionRowBuilder().addComponents(
@@ -757,7 +757,7 @@ client.on("interactionCreate", async interaction => {
       await interaction.showModal(modal); return;
     }
     if (interaction.customId === "settings:edit") {
-      const modal = new ModalBuilder().setCustomId("settings:edit-modal").setTitle("Altarfall Settings");
+      const modal = new ModalBuilder().setCustomId("settings:edit-modal").setTitle(serverName(interaction.guild) + " Settings");
       const fields = [
         ["partner_channel", "Partnership panel channel ID", config.partnerPanelChannelId],
         ["ticket_channel", "Support ticket panel channel ID", config.ticketPanelChannelId],
@@ -1013,7 +1013,7 @@ client.on("interactionCreate", async interaction => {
         const announcement = new EmbedBuilder().setColor(0xff9417).setTitle("🤝 New Partnership: " + serverName.slice(0,240))
           .setDescription(description.slice(0,3500) + "\n\n**Join our partner:** " + invite)
           .addFields({ name: "🌐 Community", value: "[" + serverName.replace(/[\[\]]/g,"") + "](" + invite + ")" })
-          .setFooter({ text: "Altarfall • Partnerships" }).setTimestamp();
+          .setFooter({ text: serverName(interaction.guild) + " • Partnerships" }).setTimestamp();
         await announcementMessage.edit({ embeds: [announcement] });
       }
     }
@@ -1182,10 +1182,10 @@ client.on("interactionCreate", async interaction => {
       await interaction.reply({ embeds: [makeRankEmbed(interaction.guild, user, record)], ...ephemeral }); return;
     }
     if (interaction.commandName === "leaderboard") {
-      if (!interaction.guild) throw new Error("Use this command inside Altarfall.");
+      if (!interaction.guild) throw new Error("Use this command inside " + serverName(interaction.guild) + ".");
       const rows = Object.values(xpRecords.members).filter(r => r.guildId === interaction.guildId).sort((a,b) => b.xp - a.xp || b.level - a.level).slice(0,10);
       const description = rows.length ? rows.map((r,i) => "**" + (i+1) + ".** <@" + r.userId + "> — Level **" + r.level + "** · **" + Number(r.xp).toLocaleString("en-GB") + " XP**").join("\n") : "No XP records yet. Run /importxp to import the Arcane leaderboard.";
-      await interaction.reply({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 Altarfall XP Leaderboard").setDescription(description).setFooter({ text: "Top 10 members • Altarfall" })], ...ephemeral }); return;
+      await interaction.reply({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 Altarfall XP Leaderboard").setDescription(description).setFooter({ text: "Top 10 members • " + serverName(interaction.guild) })], ...ephemeral }); return;
     }
 
     if (interaction.commandName === "settings") {
@@ -1201,7 +1201,7 @@ client.on("interactionCreate", async interaction => {
       const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Join the Altarfall Staff Team")
         .setDescription("Interested in helping the community? Choose the role you want to apply for below and complete the application form. Applications are sent privately to the staff review channel.")
         .addFields({ name: "Available roles", value: roles.map(r => "• " + r).join("\n").slice(0, 1024) || "No roles configured." })
-        .setFooter({ text: "Altarfall Staff Applications" });
+        .setFooter({ text: serverName(interaction.guild) + " Staff Applications" });
       await channel.send({ embeds: [embed], components: rows });
       await interaction.reply({ ...ephemeral, content: "Staff application panel posted in <#" + channel.id + ">." }); return;
     }
@@ -1213,8 +1213,8 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "dm") {
-      if (!interaction.guild) { await interaction.reply({ ...ephemeral, content: "Use this command inside the Altarfall server." }); return; }
-      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use DM tools." }); return; }
+      if (!interaction.guild) { await interaction.reply({ ...ephemeral, content: "Use this command inside " + serverName(interaction.guild) + "." }); return; }
+      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated " + serverName(interaction.guild) + " staff role to use DM tools." }); return; }
       const sub = interaction.options.getSubcommand();
       const message = interaction.options.getString("message", true).trim();
       if (!message) throw new Error("Please provide a message.");
@@ -1261,7 +1261,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "mod") {
-      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated Altarfall staff role to use moderation commands." }); return; }
+      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated " + serverName(interaction.guild) + " staff role to use moderation commands." }); return; }
       const sub = interaction.options.getSubcommand();
       const reason = interaction.options.getString("reason") || "No reason provided.";
       if (sub === "ban" || sub === "kick" || sub === "timeout" || sub === "warn") {
@@ -1368,7 +1368,7 @@ client.on("interactionCreate", async interaction => {
       const channel = interaction.options.getChannel("channel") || interaction.channel;
       const emojis = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟"];
       const description = choices.map((choice, i) => emojis[i] + " " + choice).join("\n");
-      const message = await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("📊 " + question).setDescription(description).setFooter({ text: "Altarfall Poll • Vote using the reactions below" }).setTimestamp()] });
+      const message = await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("📊 " + question).setDescription(description).setFooter({ text: serverName(interaction.guild) + " Poll • Vote using the reactions below" }).setTimestamp()] });
       for (let i = 0; i < choices.length; i++) await message.react(emojis[i]);
       await interaction.reply({ ...ephemeral, content: "Poll posted in <#" + channel.id + ">." });
       return;
@@ -1379,7 +1379,7 @@ client.on("interactionCreate", async interaction => {
       const channel = interaction.options.getChannel("channel", true);
       const title = interaction.options.getString("title", true);
       const message = interaction.options.getString("message", true);
-      await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("📢 " + title).setDescription(message).setFooter({ text: "Altarfall • Official Announcement" }).setTimestamp()] });
+      await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("📢 " + title).setDescription(message).setFooter({ text: serverName(interaction.guild) + " • Official Announcement" }).setTimestamp()] });
       await interaction.reply({ ...ephemeral, content: "Announcement posted in <#" + channel.id + ">." });
       return;
     }
@@ -1426,7 +1426,7 @@ client.on("interactionCreate", async interaction => {
           { name: "Members", value: String(guild.memberCount), inline: true },
           { name: "Created", value: "<t:" + Math.floor(guild.createdTimestamp / 1000) + ":D>", inline: true },
           { name: "Server ID", value: guild.id }
-        ).setFooter({ text: "Altarfall Bot" });
+        ).setFooter({ text: "Rux • " + serverName(interaction.guild) });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
 
@@ -1469,12 +1469,12 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "help") {
-      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Altarfall Bot Commands")
+      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 " + serverName(interaction.guild) + " Bot Commands")
         .setDescription(
           "**Settings & tickets**\n/settings — Interactive bot settings panel\n/ticket panel — Post support ticket panel\n\n**Embeds & announcements**\n/embed — Create a custom embed (staff role required)\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
           "**Community & XP**\n/importxp — Import the Arcane leaderboard (one-time, Manage Server)\n/rank — View XP and level\n/leaderboard — Top 10 XP members\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n/welcome • /goodbye • /autorole • /reactionrole\n/suggest • /suggestions • /starboard • /eventlogs\n/invites • /levelreward • /remind\n/antiraid • /customcmd • /autoresponder\n/tempvoice • /serverstats • /modmail • /afk • /sticky\n\n" +
           "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nModeration and /embed require the designated staff role. Other management commands may require Manage Server or Manage Messages."
-        ).setFooter({ text: "Altarfall • Powered by Altarfall Embeds" });
+        ).setFooter({ text: serverName(interaction.guild) + " • Powered by Rux" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
   } catch (error) {
@@ -1567,7 +1567,7 @@ client.on("messageCreate", async message => {
           { name: "Messages", value: Number(record.messageCount || 0).toLocaleString("en-GB"), inline: true },
           { name: "Progress to next level", value: progressBar + "\n" + progress.toLocaleString("en-GB") + " / " + needed.toLocaleString("en-GB") + " XP", inline: false }
         )
-        .setFooter({ text: "Altarfall • Keep chatting to climb the ranks!" })
+        .setFooter({ text: serverName(message.guild) + " • Keep chatting to climb the ranks!" })
         .setTimestamp();
       await destination.send({
         content: "<@" + userId + ">",
