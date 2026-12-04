@@ -822,7 +822,8 @@ client.on("interactionCreate", async interaction => {
     const fields = { partnerPanelChannelId: "partner_channel", ticketPanelChannelId: "ticket_channel", reviewChannelId: "review_channel", staffRoleId: "staff_role", partnerPingUserId: "ping_user" };
     for (const [key, field] of Object.entries(fields)) {
       const value = interaction.fields.getTextInputValue(field).trim();
-      if (value) config[key] = value;
+      if (value && !/^\\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord ID for " + key + ", or leave it blank to clear it.", flags: MessageFlags.Ephemeral }); return; }
+      config[key] = value;
     }
     await saveGuildSettings();
     if (config.partnerAutoPanel) await ensurePanel(interaction.guild, "partner", config.partnerPanelChannelId);
@@ -832,7 +833,8 @@ client.on("interactionCreate", async interaction => {
 
   if (interaction.isButton() && interaction.customId === "ticket:open") {
     const config = getSettings(interaction.guildId);
-    if (!config.ticketsEnabled) { await interaction.reply({ content: "Tickets are disabled.", flags: MessageFlags.Ephemeral }); return; }
+    if (!config.ticketsEnabled) { await interaction.reply({ content: "Tickets are disabled in this server.", flags: MessageFlags.Ephemeral }); return; }
+    if (!config.staffRoleId) { await interaction.reply({ content: "This server needs a staff role configured first. Ask an administrator to set it in /settings.", flags: MessageFlags.Ephemeral }); return; }
     const existing = Object.values(ticketRecords).find(t => t.guildId === interaction.guildId && t.userId === interaction.user.id && !t.closed);
     if (existing) { await interaction.reply({ content: "You already have an open ticket: <#" + existing.channelId + ">.", flags: MessageFlags.Ephemeral }); return; }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -921,6 +923,7 @@ client.on("interactionCreate", async interaction => {
     if (!interaction.guild) throw new Error("Submit partnership applications inside " + serverName(interaction.guild) + ".");
     const safeName = serverName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 35) || "application";
     const config = getSettings(interaction.guildId);
+    if (!config.staffRoleId) throw new Error("This server needs a staff role configured first. Ask an administrator to set it in /settings.");
     const ticket = await interaction.guild.channels.create({
       name: "partner-" + safeName,
       type: ChannelType.GuildText,
