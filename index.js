@@ -1070,7 +1070,7 @@ client.on("interactionCreate", async interaction => {
           .setTitle("🤝 New Partnership: " + String(submission.serverName || "Partner").slice(0, 240))
           .setDescription(String(submission.description || "").slice(0, 3500) + "\n\n**Join our partner:** " + String(submission.invite || ""))
           .addFields({ name: "🌐 Community", value: "[" + String(submission.serverName || "Partner").replace(/[\[\]]/g, "") + "](" + String(submission.invite || "") + ")" })
-          .setFooter({ text: "Altarfall • Partnerships" }).setTimestamp();
+          .setFooter({ text: serverName(interaction.guild) + " • Partnerships" }).setTimestamp();
         const announcementMessage = await announcementChannel.send({ content: ping || undefined, embeds: [announcement], allowedMentions: ping ? { users: [pingId] } : { parse: [] } });
         submission.announcementChannelId = announcementChannel.id;
         submission.announcementMessageId = announcementMessage.id;
@@ -1080,7 +1080,7 @@ client.on("interactionCreate", async interaction => {
       }
     }
     const applicant = await client.users.fetch(submission.userId).catch(() => null);
-    if (applicant) await applicant.send("Your Altarfall partnership application for **" + submission.serverName + "** was **" + submission.status + "**.").catch(() => {});
+    if (applicant) await applicant.send("Your " + serverName(interaction.guild) + " partnership application for **" + submission.serverName + "** was **" + submission.status + "**.").catch(() => {});
     return;
   }
 
@@ -1112,7 +1112,7 @@ client.on("interactionCreate", async interaction => {
       const description = interaction.options.getString("description", true);
       const rawColor = interaction.options.getString("color") || "#ff8c00";
       if (!/^#?[0-9a-fA-F]{6}$/.test(rawColor)) throw new Error("Colour must be a 6-digit hex value, such as #ff8c00.");
-      await channel.send({ embeds: [new EmbedBuilder().setColor(parseInt(rawColor.replace("#", ""), 16)).setTitle(title).setDescription(description).setFooter({ text: "Altarfall" }).setTimestamp()] });
+      await channel.send({ embeds: [new EmbedBuilder().setColor(parseInt(rawColor.replace("#", ""), 16)).setTitle(title).setDescription(description).setFooter({ text: serverName(interaction.guild) }).setTimestamp()] });
       await interaction.editReply("Custom embed posted in <#" + channel.id + ">.");
       return;
     }
@@ -1185,7 +1185,7 @@ client.on("interactionCreate", async interaction => {
       if (!interaction.guild) throw new Error("Use this command inside " + serverName(interaction.guild) + ".");
       const rows = Object.values(xpRecords.members).filter(r => r.guildId === interaction.guildId).sort((a,b) => b.xp - a.xp || b.level - a.level).slice(0,10);
       const description = rows.length ? rows.map((r,i) => "**" + (i+1) + ".** <@" + r.userId + "> — Level **" + r.level + "** · **" + Number(r.xp).toLocaleString("en-GB") + " XP**").join("\n") : "No XP records yet. Run /importxp to import the Arcane leaderboard.";
-      await interaction.reply({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 Altarfall XP Leaderboard").setDescription(description).setFooter({ text: "Top 10 members • " + serverName(interaction.guild) })], ...ephemeral }); return;
+      await interaction.reply({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🏆 " + serverName(interaction.guild) + " XP Leaderboard").setDescription(description).setFooter({ text: "Top 10 members • " + serverName(interaction.guild) })], ...ephemeral }); return;
     }
 
     if (interaction.commandName === "settings") {
@@ -1198,7 +1198,7 @@ client.on("interactionCreate", async interaction => {
       const roles = getSettings(interaction.guildId).staffApplicationRoles || [];
       const rows = [];
       for (let i = 0; i < roles.length; i += 5) rows.push(new ActionRowBuilder().addComponents(...roles.slice(i, i + 5).map((role, j) => new ButtonBuilder().setCustomId("staffapply:open:" + (i + j)).setLabel(role.slice(0, 80)).setStyle(ButtonStyle.Primary))));
-      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Join the Altarfall Staff Team")
+      const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🧡 Join the " + serverName(interaction.guild) + " Staff Team")
         .setDescription("Interested in helping the community? Choose the role you want to apply for below and complete the application form. Applications are sent privately to the staff review channel.")
         .addFields({ name: "Available roles", value: roles.map(r => "• " + r).join("\n").slice(0, 1024) || "No roles configured." })
         .setFooter({ text: serverName(interaction.guild) + " Staff Applications" });
@@ -1353,7 +1353,7 @@ client.on("interactionCreate", async interaction => {
       const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 New Partnership: " + name)
         .setDescription(description + "\n\n**Join our partner:** " + invite)
         .addFields({ name: "🌐 Community", value: "[" + name.replace(/[\[\]]/g, "") + "](" + invite + ")" })
-        .setFooter({ text: "Altarfall • Partnerships" }).setTimestamp();
+        .setFooter({ text: serverName(interaction.guild) + " • Partnerships" }).setTimestamp();
       await channel.send({ embeds: [embed] });
       await interaction.reply({ ...ephemeral, content: "Partnership announcement posted in <#" + channel.id + ">." });
       return;
@@ -1439,7 +1439,7 @@ client.on("interactionCreate", async interaction => {
           { name: "User ID", value: user.id },
           { name: "Account created", value: "<t:" + Math.floor(user.createdTimestamp / 1000) + ":F>" },
           { name: "Joined server", value: member ? "<t:" + Math.floor(member.joinedTimestamp / 1000) + ":F>" : "Not in this server" }
-        ).setFooter({ text: "Altarfall Bot" });
+        ).setFooter({ text: "Rux • " + serverName(interaction.guild) });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
 
