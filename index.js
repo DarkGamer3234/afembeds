@@ -29,10 +29,7 @@ const XP_COOLDOWN_MS = 60_000;
 const XP_MIN_PER_MESSAGE = 15;
 const XP_MAX_PER_MESSAGE = 25;
 const OWNER_ID = process.env.OWNER_ID || "";
-const MOD_ROLE_ID = "1530946917259804682";
-const PARTNERSHIP_REVIEW_CHANNEL_ID = process.env.PARTNERSHIP_REVIEW_CHANNEL_ID || "";
-const DEFAULT_PARTNER_PANEL_CHANNEL_ID = "1568297687453925416";
-const DEFAULT_PARTNER_PING_USER_ID = "1568283817834188803";
+// Server-specific IDs are configured in guild-settings.json via /settings or the dashboard. Never share channel/role IDs between servers.
 const SETTINGS_FILE = path.join(__dirname, "guild-settings.json");
 const BOT_PROFILE_FILE = path.join(__dirname, "bot-profile.json");
 let botProfile = { status: "online", activityType: "Watching", activity: "your server", description: "Rux — your community bot." };
@@ -400,8 +397,8 @@ function makePartnershipApplicationEmbed(submission) {
 }
 function getSettings(guildId) {
   const defaults = {
-    partnerPanelChannelId: DEFAULT_PARTNER_PANEL_CHANNEL_ID, partnerAnnouncementChannelId: "", partnerPingUserId: DEFAULT_PARTNER_PING_USER_ID,
-    staffRoleId: MOD_ROLE_ID, reviewChannelId: PARTNERSHIP_REVIEW_CHANNEL_ID, ticketPanelChannelId: "", staffLogChannelId: "", supportCategoryId: "", partnerCategoryId: "",
+    partnerPanelChannelId: "", partnerAnnouncementChannelId: "", partnerPingUserId: "",
+    staffRoleId: "", reviewChannelId: "", ticketPanelChannelId: "", staffLogChannelId: "", supportCategoryId: "", partnerCategoryId: "",
     staffApplicationRoles: ["Moderator", "Helper", "Trial Moderator"], staffApplicationChannelId: "",
     levelUpAnnouncements: true, levelUpChannelId: "",
     partnerAutoPanel: true, ticketsEnabled: true, ticketPing: true,
@@ -619,8 +616,9 @@ async function logStaffAction(guild, moderator, action, target, reason, extra = 
 }
 function hasModRole(interaction) {
   const roles = interaction.member?.roles;
-  const roleId = interaction.guildId ? (getSettings(interaction.guildId).staffRoleId || MOD_ROLE_ID) : MOD_ROLE_ID;
-  return !!(roles?.cache?.has(roleId) || (Array.isArray(roles) && roles.includes(roleId)));
+  const roleId = interaction.guildId ? getSettings(interaction.guildId).staffRoleId : "";
+  if (!roleId) return !!interaction.memberPermissions?.has(Permissions.ManageGuild);
+  return !!(roles?.cache?.has(roleId) || (Array.isArray(roles) && roles.includes(roleId)) || interaction.memberPermissions?.has(Permissions.Administrator));
 }
 
 client.once("clientReady", async () => {
@@ -846,18 +844,18 @@ client.on("interactionCreate", async interaction => {
       permissionOverwrites: [
         { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
         { id: interaction.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.AttachFiles, Permissions.EmbedLinks] },
-        { id: config.staffRoleId || MOD_ROLE_ID, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] },
+        ...(config.staffRoleId ? [{ id: config.staffRoleId, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] }] : []),
         { id: client.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageChannels] }
       ]
     });
     const ticketId = interaction.id;
     ticketRecords[ticketId] = { guildId: interaction.guildId, userId: interaction.user.id, channelId: ticket.id, closed: false, createdAt: Date.now(), type: "support" };
     await saveGuildSettings();
-    const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
+    const pingId = config.partnerPingUserId || "";
     const ping = config.ticketPing && pingId ? " <@" + pingId + ">" : "";
-    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping + " <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">", embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Request Opened").setDescription("Welcome to your private " + serverName(interaction.guild) + " support ticket. Please explain the issue below and include any relevant details or screenshots. A staff member will be with you shortly.")
+    await ticket.send({ content: "<@" + interaction.user.id + ">" + ping +  (config.staffRoleId ? " <@&" + config.staffRoleId + ">" : ""), embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎫 Support Request Opened").setDescription("Welcome to your private " + serverName(interaction.guild) + " support ticket. Please explain the issue below and include any relevant details or screenshots. A staff member will be with you shortly.")
       .addFields({ name: "👤 Ticket owner", value: "<@" + interaction.user.id + ">", inline: true }, { name: "📌 Status", value: "🟢 Open", inline: true }, { name: "🧭 Next step", value: "Send your message in this channel. Staff can review the conversation and export a full transcript when needed." })
-      .setFooter({ text: serverName(interaction.guild) + " Support • Keep all updates in this ticket" }).setTimestamp()], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
+      .setFooter({ text: serverName(interaction.guild) + " Support • Keep all updates in this ticket" }).setTimestamp()], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("ticket:close:" + ticketId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger))], allowedMentions: { users: [interaction.user.id, ...(config.ticketPing && pingId ? [pingId] : [])], roles: config.staffRoleId ? [config.staffRoleId] : [] } });
     await interaction.editReply("Your private support ticket is open: <#" + ticket.id + ">."); return;
   }
 
@@ -931,7 +929,7 @@ client.on("interactionCreate", async interaction => {
       permissionOverwrites: [
         { id: interaction.guild.roles.everyone.id, deny: [Permissions.ViewChannel] },
         { id: interaction.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.AttachFiles, Permissions.EmbedLinks] },
-        { id: config.staffRoleId || MOD_ROLE_ID, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] },
+        ...(config.staffRoleId ? [{ id: config.staffRoleId, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageMessages] }] : []),
         { id: client.user.id, allow: [Permissions.ViewChannel, Permissions.SendMessages, Permissions.ReadMessageHistory, Permissions.ManageChannels, Permissions.ManageMessages] }
       ]
     });
@@ -942,14 +940,14 @@ client.on("interactionCreate", async interaction => {
       new ButtonBuilder().setCustomId("partner:edit:" + submissionId).setLabel("Update advert").setEmoji("✏️").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("partner:close:" + submissionId).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Secondary)
     );
-    const pingId = config.partnerPingUserId || DEFAULT_PARTNER_PING_USER_ID;
+    const pingId = config.partnerPingUserId || "";
     const alreadyPinged = embed.data?.description?.includes("<@" + pingId + ">") || false;
     const ping = config.ticketPing && pingId && !alreadyPinged ? " <@" + pingId + ">" : "";
-    const ticketMessage = await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">" + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: [config.staffRoleId || MOD_ROLE_ID] } });
+    const ticketMessage = await ticket.send({ content: "<@" + interaction.user.id + "> <@&" + (config.staffRoleId || MOD_ROLE_ID) + ">" + ping, embeds: [embed], components: [closeRow], allowedMentions: { users: [interaction.user.id, ...(ping ? [pingId] : [])], roles: config.staffRoleId ? [config.staffRoleId] : [] } });
     submission.ticketMessageId = ticketMessage.id;
     partnershipSubmissions[submissionId] = submission;
     await savePartnerships();
-    const reviewChannelId = config.reviewChannelId || PARTNERSHIP_REVIEW_CHANNEL_ID;
+    const reviewChannelId = config.reviewChannelId;
     if (reviewChannelId) {
       const reviewChannel = await client.channels.fetch(reviewChannelId).catch(() => null);
       if (reviewChannel?.isTextBased() && reviewChannel.send) {
@@ -1315,13 +1313,14 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "partner" && interaction.options.getSubcommand() === "submit") {
-      if (!PARTNERSHIP_REVIEW_CHANNEL_ID) throw new Error("Partnership submissions are not configured yet. The server owner must set PARTNERSHIP_REVIEW_CHANNEL_ID in FadeHost.");
+      const serverConfig = getSettings(interaction.guildId);
+      if (!serverConfig.reviewChannelId) throw new Error("Partnership submissions are not configured yet. Set the review channel in this server’s /settings panel or website dashboard.");
       const serverName = interaction.options.getString("server_name", true);
       const invite = interaction.options.getString("invite", true);
       const description = interaction.options.getString("description", true);
       const contact = interaction.options.getString("contact") || "Not provided";
       if (!isAllowedInvite(invite)) throw new Error("Please provide a valid HTTPS Discord invite (discord.gg or discord.com/invite).");
-      const reviewChannel = await client.channels.fetch(PARTNERSHIP_REVIEW_CHANNEL_ID).catch(() => null);
+      const reviewChannel = await interaction.guild.channels.fetch(serverConfig.reviewChannelId).catch(() => null);
       if (!reviewChannel || !reviewChannel.isTextBased() || !reviewChannel.send) throw new Error("The configured partnership review channel is unavailable.");
       const submissionId = interaction.id;
       const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("🤝 Partnership Application")
