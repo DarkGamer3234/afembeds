@@ -2,7 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const {
   SlashCommandBuilder, PermissionsBitField, ChannelType, EmbedBuilder,
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, MessageFlags
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, PermissionFlagsBits, MessageFlags
 } = require("discord.js");
 
 const FILE = path.join(__dirname, "advanced-data.json");
@@ -121,53 +121,147 @@ async function refreshStats(guild) {
 }
 async function sendTrackedDm(client,user,content) {
   const sent = await user.send(content);
-  if (client.dashboardRecordDmMessage) await client.dashboardRecordDmMessage(user,{direction:"out",content:String(content),createdAt:Date.now()});
-  return sent;
-}
-async function openModmail(client, user, message) {
-  const existing = Object.entries(store.modmail).find(([,t]) => t.userId === user.id && !t.closed);
-  if (existing) {
-    const ticketGuildId = existing[1].guildId;
-    const ban = store.modmailBans?.[ticketGuildId]?.[user.id];
-    if (ban) {
-      await sendTrackedDm(client,user,"You are currently blocked from using server modmail. Reason: " + ban.reason).catch(()=>{});
-      return;
-    }
-  }
-  if (existing) {
-    const channel = await client.channels.fetch(existing[1].channelId).catch(() => null);
-    if (channel) { await channel.send({ embeds:[new EmbedBuilder().setColor(0xff9417).setAuthor({name:user.tag,iconURL:user.displayAvatarURL()}).setDescription(message.content.slice(0,3500)).setFooter({text:"Member reply"})] }); await sendTrackedDm(client,user,"Your message has been sent to the support team.").catch(()=>{}); return; }
-  }
+  if (client.dashboardRecordDmMessage) await client.dashboardRecordDmMessage(user,{direction:"out",content:String(content),createdAt:Date.nasync function eligibleModmailGuilds(client, userId) {
+  const eligible = [];
   for (const guild of client.guilds.cache.values()) {
     const c = conf(guild.id);
     if (!c.modmailCategoryId || !c.modmailStaffRoleId) continue;
-    const ban = store.modmailBans?.[guild.id]?.[user.id];
-    if (ban) {
-      await user.send("You are currently blocked from using server modmail. Reason: " + ban.reason).catch(()=>{});
-      return;
-    }
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member) continue;
     const category = await guild.channels.fetch(c.modmailCategoryId).catch(() => null);
     const role = await guild.roles.fetch(c.modmailStaffRoleId).catch(() => null);
-    if (!category || !role) continue;
-    const channel = await guild.channels.create({
-      name: ("mail-" + user.username).toLowerCase().replace(/[^a-z0-9-]/g,"-").slice(0,90),
-      type: ChannelType.GuildText, parent: category.id,
-      topic: "modmail:" + user.id,
-      permissionOverwrites: [
-        {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-        {id:user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-        {id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-        {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ReadMessageHistory]}
-      ]
-    });
-    store.modmail[channel.id] = {userId:user.id,guildId:guild.id,channelId:channel.id,closed:false};
+    if (category?.type === ChannelType.GuildCategory && role) eligible.push(guild);
+  }
+  return eligible;
+}
+function modmailPickerRow(userId, guilds, sourceChannelId = "new") {
+  return new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("advanced-modmail-select:" + userId + ":" + sourceChannelId)
+      .setPlaceholder("Choose the server you need help with")
+      .addOptions(guilds.slice(0, 25).map(guild => ({
+        label: guild.name.slice(0, 100),
+        description: ("Contact " + guild.name).slice(0, 100),
+        value: guild.id
+      })))
+  );
+}
+async function createModmailTicket(client, user, guild, message, previousChannelId = "") {
+  const c = conf(guild.id);
+  const category = await guild.channels.fetch(c.modmailCategoryId).catch(() => null);
+  const role = await guild.roles.fetch(c.modmailStaffRoleId).catch(() => null);
+  const member = await guild.members.fetch(user.id).catch(() => null);
+  if (!member || !category || category.type !== ChannelType.GuildCategory || !role) {
+    throw new Error("That server is no longer available for your Modmail conversation.");
+  }
+  const channel = await guild.channels.create({
+    name: ("mail-" + user.username).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 90),
+    type: ChannelType.GuildText,
+    parent: category.id,
+    topic: "modmail:" + user.id,
+    permissionOverwrites: [
+      { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+      { id: user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+      { id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+      { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ReadMessageHistory] }
+    ],
+    reason: "Modmail conversation for " + user.tag
+  });
+  const previous = previousChannelId && store.modmail[previousChannelId];
+  if (previous && !previous.closed) {
+    previous.closed = true;
+    previous.transferredToGuildId = guild.id;
+    previous.transferredAt = Date.now();
+  }
+  store.modmail[channel.id] = {
+    userId: user.id, guildId: guild.id, channelId: channel.id,
+    closed: false, openedAt: Date.now(), transferredFromChannelId: previousChannelId || ""
+  };
+  await save();
+  const transferGuilds = (await eligibleModmailGuilds(client, user.id)).filter(g => g.id !== guild.id);
+  const components = [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("advanced-modmail-close:" + channel.id).setLabel("Close ticket").setStyle(ButtonStyle.Danger)
+  )];
+  if (transferGuilds.length) {
+    components.push(new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId("advanced-modmail-transfer:" + channel.id)
+        .setPlaceholder("Transfer this ticket to another server")
+        .addOptions(transferGuilds.slice(0, 25).map(g => ({
+          label: g.name.slice(0, 100),
+          description: ("Move this conversation to " + g.name).slice(0, 100),
+          value: g.id
+        })))
+    ));
+  }
+  const initialText = String(message?.content || "").slice(0, 3500) || "(No text; see attached files if provided.)";
+  const attachmentText = message?.attachments?.size
+    ? "\n\n**Attachments**\n" + [...message.attachments.values()].slice(0, 5).map(a => "[" + (a.name || "Attachment") + "](" + a.url + ")").join("\n")
+    : "";
+  await channel.send({
+    content: "<@&" + role.id + "> New Modmail from <@" + user.id + ">.",
+    embeds: [new EmbedBuilder().setColor(0xff9417).setTitle(previousChannelId ? "📨 Transferred support conversation" : "📨 New support conversation")
+      .setDescription(initialText + attachmentText)
+      .addFields({ name: "Member", value: user.tag + " (" + user.id + ")" })
+      .setFooter({ text: "Only this member and the configured support staff can see this channel." }).setTimestamp()],
+    components,
+    allowedMentions: { roles: [role.id], users: [user.id] }
+  });
+  if (previous && previousChannelId) {
+    const oldChannel = await client.channels.fetch(previousChannelId).catch(() => null);
+    if (oldChannel) {
+      await oldChannel.send("↗️ This conversation was transferred to **" + guild.name + "**.").catch(() => {});
+      setTimeout(() => oldChannel.delete("Modmail conversation transferred").catch(() => {}), 5000);
+    }
+  }
+  await sendTrackedDm(client, user,
+    "Your Modmail conversation is now with **" + guild.name + "**. Staff will reply here. Use the **Change server** button below if this is the wrong server."
+  ).catch(() => {});
+  await user.send({
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("advanced-modmail-change:" + user.id + ":" + channel.id)
+        .setLabel("Change server").setStyle(ButtonStyle.Secondary)
+    )]
+  }).catch(() => {});
+  return channel;
+}
+async function openModmail(client, user, message) {
+  const existing = Object.entries(store.modmail).find(([, t]) => t.userId === user.id && !t.closed);
+  if (existing) {
+    const ticket = existing[1];
+    const ban = store.modmailBans?.[ticket.guildId]?.[user.id];
+    if (ban) {
+      await sendTrackedDm(client, user, "You are currently blocked from using server Modmail. Reason: " + ban.reason).catch(() => {});
+      return;
+    }
+    const channel = await client.channels.fetch(ticket.channelId).catch(() => null);
+    if (channel) {
+      const content = String(message.content || "").slice(0, 3500);
+      const attachments = [...message.attachments.values()].slice(0, 5);
+      const embed = new EmbedBuilder().setColor(0xff9417).setAuthor({ name: user.tag, iconURL: user.displayAvatarURL() })
+        .setDescription(content || "(Attachment)").setFooter({ text: "Member reply" }).setTimestamp();
+      if (attachments.length) embed.addFields({ name: "Attachments", value: attachments.map(a => "[" + (a.name || "Attachment") + "](" + a.url + ")").join("\n").slice(0, 1024) });
+      await channel.send({ embeds: [embed] });
+      await sendTrackedDm(client, user, "Your message has been sent to the support team.").catch(() => {});
+      return;
+    }
+    ticket.closed = true;
     await save();
-    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("advanced-modmail-close:"+channel.id).setLabel("Close ticket").setStyle(ButtonStyle.Danger));
-    await channel.send({content:"<@&"+role.id+"> New modmail from <@"+user.id+">. Reply in this channel to message them.",embeds:[new EmbedBuilder().setColor(0xff9417).setTitle("📨 New support conversation").setDescription(message.content.slice(0,3500)).setFooter({text:"Only the member and support staff can see this channel."})],components:[row],allowedMentions:{roles:[role.id],users:[user.id]}});
-    await sendTrackedDm(client,user,"Your message has opened a private support conversation with **"+guild.name+"**. Staff will reply here.").catch(()=>{});
+  }
+  const guilds = await eligibleModmailGuilds(client, user.id);
+  if (!guilds.length) {
+    await sendTrackedDm(client, user, "I couldn't find a server where you are a member and Modmail is configured. Please contact that server's staff another way.").catch(() => {});
     return;
   }
-  await sendTrackedDm(client,user,"Modmail is not configured on a server I can access yet. Please contact a staff member another way.").catch(()=>{});
+  if (guilds.length === 1) {
+    await createModmailTicket(client, user, guilds[0], message);
+    return;
+  }
+  await user.send({
+    content: "You share multiple servers with Rux that have Modmail enabled. **Which server do you need help with?**",
+    components: [modmailPickerRow(user.id, guilds)]
+  }).catch(() => {});
+} way.").catch(()=>{});
 }
 
 async function restoreRaidLock(guild, raid) {
