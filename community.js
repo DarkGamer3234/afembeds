@@ -61,12 +61,19 @@ const commands = [
     .addSubcommand(s => s.setName("set").setDescription("Set the role for new members.")
       .addRoleOption(o => o.setName("role").setDescription("Role to give").setRequired(true)))
     .addSubcommand(s => s.setName("disable").setDescription("Disable automatic roles.")),
-  new SlashCommandBuilder().setName("reactionrole").setDescription("Create a button that gives or removes a role.")
+  new SlashCommandBuilder().setName("reactionrole").setDescription("Create self-assignable role buttons.")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
-    .addSubcommand(s => s.setName("create").setDescription("Post a self-assignable role button.")
+    .addSubcommand(s => s.setName("create").setDescription("Post one self-assignable role button.")
       .addChannelOption(o => channelOption(o,"channel","Where to post the button"))
       .addRoleOption(o => o.setName("role").setDescription("Role members can toggle").setRequired(true))
-      .addStringOption(o => o.setName("label").setDescription("Button label").setMaxLength(80).setRequired(true))),
+      .addStringOption(o => o.setName("label").setDescription("Button label").setMaxLength(80).setRequired(true)))
+    .addSubcommand(s => s.setName("panel").setDescription("Post multiple self-assignable roles in one panel (up to five).")
+      .addChannelOption(o => channelOption(o,"channel","Where to post the role panel"))
+      .addRoleOption(o => o.setName("role1").setDescription("First role").setRequired(true))
+      .addRoleOption(o => o.setName("role2").setDescription("Second role").setRequired(false))
+      .addRoleOption(o => o.setName("role3").setDescription("Third role").setRequired(false))
+      .addRoleOption(o => o.setName("role4").setDescription("Fourth role").setRequired(false))
+      .addRoleOption(o => o.setName("role5").setDescription("Fifth role").setRequired(false))),
   new SlashCommandBuilder().setName("suggestions").setDescription("Configure the suggestions channel.")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
     .addSubcommand(s => s.setName("setup").setDescription("Set the suggestions channel.")
@@ -283,8 +290,24 @@ function installCommunityFeatures(client, baseCommands) {
         await interaction.reply({ content: c.autoRoleId ? "New members will receive <@&" + c.autoRoleId + ">." : "Automatic roles disabled.", flags: MessageFlags.Ephemeral }); return;
       }
       if (name === "reactionrole") {
-        const channel = interaction.options.getChannel("channel"), role = interaction.options.getRole("role"), label = interaction.options.getString("label");
+        const channel = interaction.options.getChannel("channel", true);
+        if (sub === "panel") {
+          const roles = ["role1","role2","role3","role4","role5"].map(key => interaction.options.getRole(key)).filter(Boolean);
+          const unique = [...new Map(roles.map(role => [role.id, role])).values()];
+          if (unique.length !== roles.length) return interaction.reply({ content: "Choose a different role in each slot.", flags: MessageFlags.Ephemeral });
+          for (const role of unique) {
+            if (role.managed || role.id === interaction.guild.roles.everyone.id) return interaction.reply({ content: "**" + role.name + "** cannot be self-assigned.", flags: MessageFlags.Ephemeral });
+            if (!role.editable) return interaction.reply({ content: "I cannot assign **" + role.name + "**. Move my bot role above it and check Manage Roles.", flags: MessageFlags.Ephemeral });
+          }
+          const embed = new EmbedBuilder().setColor(0xff9417).setTitle("Choose your roles")
+            .setDescription("Press a button below to add or remove the matching role. You can choose more than one.\n\n" + unique.map(role => "• **" + role.name + "**").join("\n"));
+          const row = new ActionRowBuilder().addComponents(...unique.map(role => roleButton(role.id, role.name)));
+          const posted = await channel.send({ embeds: [embed], components: [row] });
+          await interaction.reply({ content: "Multi-role panel posted in " + channel + ": " + posted.url, flags: MessageFlags.Ephemeral }); return;
+        }
+        const role = interaction.options.getRole("role"), label = interaction.options.getString("label");
         if (role.managed || role.id === interaction.guild.roles.everyone.id) return interaction.reply({ content: "That role cannot be self-assigned.", flags: MessageFlags.Ephemeral });
+        if (!role.editable) return interaction.reply({ content: "I cannot assign that role. Move my bot role above it and check Manage Roles.", flags: MessageFlags.Ephemeral });
         await channel.send({ embeds: [new EmbedBuilder().setColor(0xff9417).setTitle("Choose your role").setDescription("Press the button below to add or remove **" + role.name + "**.")], components: [roleButton(role.id,label)] });
         await interaction.reply({ content: "Reaction-role button posted in " + channel + ".", flags: MessageFlags.Ephemeral }); return;
       }
