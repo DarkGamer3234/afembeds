@@ -264,3 +264,13 @@ Install the 24-day Advent Calendar with `/advent setup channel:#channel`. Member
 - `/snowflakes addrole name:<name> cost:<amount> role:<role>` — add a purchasable Discord role (Manage Server).
 - `/snowflakes removerole item:<item-id>` — remove a role reward (Manage Server).
 - Role purchases require the bot's highest role to be above the reward role. Snowflake balances are persistent and purchases are deducted only after the reward is delivered.
+
+## Shared Snowflakes API for Frost
+
+Rux is the source of truth for the shared Snowflake wallet used by Frost (the separate Advent bot). To enable Frost's shared balance and shop:
+
+- Keep the Rux dashboard enabled with `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD_HASH`, and `SESSION_SECRET`.
+- Set `RUX_INTERNAL_API_KEY` on the Rux host to a long, random secret.
+- Set Frost's `RUX_API_URL` to the public base URL of this dashboard and Frost's `RUX_API_KEY` to the exact same secret.
+
+The authenticated endpoint is `POST /api/internal/snowflakes`. It supports balance checks and idempotent balance adjustments. Requests are restricted to users who are members of the specified guild. Keep the API key private and do not put it in a public website or client-side code.
