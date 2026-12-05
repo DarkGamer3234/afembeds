@@ -11,6 +11,7 @@ const raidJoins = new Map();
 const ownedVoice = new Map();
 const statsTimers = new Map();
 const afkUsers = new Map();
+const pendingModmail = new Map();
 
 async function load() {
   try { store = JSON.parse(await fs.readFile(FILE, "utf8")); }
@@ -257,6 +258,7 @@ async function openModmail(client, user, message) {
     await createModmailTicket(client, user, guilds[0], message);
     return;
   }
+  pendingModmail.set(user.id, message);
   await user.send({
     content: "You share multiple servers with Rux that have Modmail enabled. **Which server do you need help with?**",
     components: [modmailPickerRow(user.id, guilds)]
@@ -424,8 +426,9 @@ function installAdvancedFeatures(client, baseCommands) {
       if (interaction.isButton() && interaction.customId.startsWith("advanced-modmail-change:")) {
         const [, userId, sourceChannelId] = interaction.customId.split(":");
         if (interaction.user.id !== userId) return interaction.reply({ content: "This Modmail control belongs to another member.", flags: MessageFlags.Ephemeral });
-        const guilds = await eligibleModmailGuilds(client, userId);
-        if (!guilds.length) return interaction.reply({ content: "There are no other servers currently available for Modmail.", flags: MessageFlags.Ephemeral });
+        const sourceTicket = store.modmail[sourceChannelId];
+        const guilds = (await eligibleModmailGuilds(client, userId)).filter(g => !sourceTicket || g.id !== sourceTicket.guildId);
+        if (!guilds.length) return interaction.reply({ content: "There are no other configured servers you share with Rux. Your current Modmail server is still selected.", flags: MessageFlags.Ephemeral });
         if (guilds.length === 1) {
           await interaction.deferUpdate();
           const user = await client.users.fetch(userId);
@@ -447,7 +450,11 @@ function installAdvancedFeatures(client, baseCommands) {
         if (!guild) return interaction.reply({ content: "That server is no longer available for Modmail. Please try again.", flags: MessageFlags.Ephemeral });
         const user = await client.users.fetch(userId);
         await interaction.deferUpdate();
-        await createModmailTicket(client, user, guild, { content: "The member selected this server for their support conversation.", attachments: new Map() }, sourceChannelId === "new" ? "" : sourceChannelId);
+        const originalMessage = sourceChannelId === "new"
+          ? (pendingModmail.get(userId) || { content: "The member selected this server for their support conversation.", attachments: new Map() })
+          : { content: "The member requested to change the server for this conversation.", attachments: new Map() };
+        if (sourceChannelId === "new") pendingModmail.delete(userId);
+        await createModmailTicket(client, user, guild, originalMessage, sourceChannelId === "new" ? "" : sourceChannelId);
         return;
       }
       if (interaction.isStringSelectMenu() && interaction.customId.startsWith("advanced-modmail-transfer:")) {
