@@ -358,7 +358,7 @@ function installAdvancedFeatures(client, baseCommands) {
   client.on("messageCreate", async message => {
     if (message.author.bot) return;
     if (!message.guild) {
-      if (message.content.trim()) await openModmail(client,message.author,message).catch(console.error);
+      if (message.content.trim() || message.attachments.size) await openModmail(client,message.author,message).catch(console.error);
       return;
     }
     const ticket=store.modmail[message.channel.id];
@@ -421,6 +421,55 @@ function installAdvancedFeatures(client, baseCommands) {
 
   client.on("interactionCreate", async interaction => {
     try {
+      if (interaction.isButton() && interaction.customId.startsWith("advanced-modmail-change:")) {
+        const [, userId, sourceChannelId] = interaction.customId.split(":");
+        if (interaction.user.id !== userId) return interaction.reply({ content: "This Modmail control belongs to another member.", flags: MessageFlags.Ephemeral });
+        const guilds = await eligibleModmailGuilds(client, userId);
+        if (!guilds.length) return interaction.reply({ content: "There are no other servers currently available for Modmail.", flags: MessageFlags.Ephemeral });
+        if (guilds.length === 1) {
+          await interaction.deferUpdate();
+          const user = await client.users.fetch(userId);
+          await createModmailTicket(client, user, guilds[0], { content: "The member requested to change the server for this conversation.", attachments: new Map() }, sourceChannelId);
+          return;
+        }
+        return interaction.reply({
+          content: "Which server should handle your conversation instead?",
+          components: [modmailPickerRow(userId, guilds, sourceChannelId)],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("advanced-modmail-select:")) {
+        const [, userId, sourceChannelId] = interaction.customId.split(":");
+        if (interaction.user.id !== userId) return interaction.reply({ content: "This server selector belongs to another member.", flags: MessageFlags.Ephemeral });
+        const targetGuildId = interaction.values[0];
+        const guilds = await eligibleModmailGuilds(client, userId);
+        const guild = guilds.find(g => g.id === targetGuildId);
+        if (!guild) return interaction.reply({ content: "That server is no longer available for Modmail. Please try again.", flags: MessageFlags.Ephemeral });
+        const user = await client.users.fetch(userId);
+        await interaction.deferUpdate();
+        await createModmailTicket(client, user, guild, { content: "The member selected this server for their support conversation.", attachments: new Map() }, sourceChannelId === "new" ? "" : sourceChannelId);
+        return;
+      }
+      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("advanced-modmail-transfer:")) {
+        const sourceChannelId = interaction.customId.split(":")[1];
+        const ticket = store.modmail[sourceChannelId];
+        if (!ticket || ticket.closed || interaction.channelId !== sourceChannelId) return interaction.reply({ content: "This Modmail ticket is no longer open.", flags: MessageFlags.Ephemeral });
+        const staffRoleId = conf(ticket.guildId).modmailStaffRoleId;
+        if (!interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageMessages) && !interaction.member?.roles?.cache?.has(staffRoleId)) {
+          return interaction.reply({ content: "Only this server's Modmail staff can transfer the ticket.", flags: MessageFlags.Ephemeral });
+        }
+        const targetGuildId = interaction.values[0];
+        const eligible = await eligibleModmailGuilds(client, ticket.userId);
+        const targetGuild = eligible.find(g => g.id === targetGuildId && g.id !== ticket.guildId);
+        if (!targetGuild) return interaction.reply({ content: "The member is not in that configured server, or Modmail is no longer available there.", flags: MessageFlags.Ephemeral });
+        const user = await client.users.fetch(ticket.userId);
+        await interaction.deferUpdate();
+        await createModmailTicket(client, user, targetGuild, {
+          content: "Staff transferred this conversation from " + interaction.guild.name + ". Please review the previous ticket for context.",
+          attachments: new Map()
+        }, sourceChannelId);
+        return;
+      }
       if (interaction.isButton() && interaction.customId.startsWith("advanced-modmail-close:")) {
         const id=interaction.customId.split(":")[1],ticket=store.modmail[id];
         if(!ticket || ticket.closed || interaction.channelId!==id) return interaction.reply({content:"This ticket is already closed.",flags:MessageFlags.Ephemeral});
