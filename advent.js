@@ -74,10 +74,10 @@ function shopEmbed(guildId) {
   return new EmbedBuilder().setColor(0xff9417).setTitle("❄️ Snowflake Shop").setDescription(desc+"\n\nUse /snowflakes buy with an item ID to purchase.").setFooter({text:"Your snowflakes are earned from Advent Calendar doors."});
 }
 
-function makePanel() {
-  const embed=new EmbedBuilder().setColor(0xff9417).setTitle("🎄 Altarfall Advent Calendar")
-    .setDescription("**24 doors. 24 days. Daily surprises.**\n\nOpen today's door to earn XP towards your Altarfall level, collect ❄️ snowflakes, and discover surprise bonuses. Doors 1–3 have a special catch-up window through Sunday, December 6. Keep a streak going for extra rewards!\n\n**How it works**\n• One door can be claimed per day.\n• Doors only open on their matching date.\n• Every claim gives XP and snowflakes.\n• 7-day streaks and completing all 24 days unlock bonus rewards.")
-    .setFooter({text:"Altarfall • Advent event • December 1–24"});
+function makePanel(guild) {
+  const embed=new EmbedBuilder().setColor(0xff9417).setTitle("🎄 " + guild.name + " Advent Calendar")
+    .setDescription("**24 doors. 24 days. Daily surprises.**\n\nOpen today's door to earn XP towards your " + guild.name + " level, collect ❄️ snowflakes, and discover surprise bonuses. Doors 1–3 have a special catch-up window through Sunday, December 6. Keep a streak going for extra rewards!\n\n**How it works**\n• One door can be claimed per day.\n• Doors only open on their matching date.\n• Every claim gives XP and snowflakes.\n• 7-day streaks and completing all 24 days unlock bonus rewards.")
+    .setFooter({text:guild.name + " • Advent event • December 1–24"});
   const rows=[];for(let i=1;i<=24;i+=5)rows.push(new ActionRowBuilder().addComponents(...Array.from({length:Math.min(5,25-i)},(_,j)=>new ButtonBuilder().setCustomId("advent:door:"+(i+j)).setLabel(String(i+j).padStart(2,"0")).setEmoji("🎁").setStyle(ButtonStyle.Secondary))));
   return {embeds:[embed],components:rows};
 }
@@ -87,7 +87,7 @@ function statusEmbed(guildId,userId) {
 }
 function installAdventFeatures(client,commands) {
 
-  commands.push(new SlashCommandBuilder().setName("advent").setDescription("Altarfall's 24-day Advent Calendar.")
+  commands.push(new SlashCommandBuilder().setName("advent").setDescription("The server’s 24-day Advent Calendar.")
     .addSubcommand(s=>s.setName("setup").setDescription("Post the Advent Calendar in a channel (Manage Server).").addChannelOption(o=>o.setName("channel").setDescription("Where to post the calendar").addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement).setRequired(true)))
     .addSubcommand(s=>s.setName("disable").setDescription("Disable Advent Calendar claims (keeps existing rewards)."))
     .addSubcommand(s=>s.setName("status").setDescription("View your Advent Calendar progress."))
@@ -98,12 +98,12 @@ function installAdventFeatures(client,commands) {
   client.dashboardAdventConfigure=async(guildId,channelId)=>{
     const guild=await client.guilds.fetch(guildId),channel=await guild.channels.fetch(channelId);
     if(!channel?.isTextBased()||!channel.send)throw new Error("Choose a text channel the bot can send messages in.");
-    const c=config(guildId);c.enabled=true;c.channelId=channel.id;const msg=await channel.send(makePanel());c.messageId=msg.id;await save();return {channel:channel.name,messageId:msg.id};
+    const c=config(guildId);c.enabled=true;c.channelId=channel.id;const msg=await channel.send(makePanel(guild));c.messageId=msg.id;await save();return {channel:channel.name,messageId:msg.id};
   };
   client.on("interactionCreate",async interaction=>{
     if(!interaction.isChatInputCommand()||!["advent","snowflakes"].includes(interaction.commandName))return;
     try {
-      if(!interaction.guild){await interaction.reply({content:"Use Advent Calendar commands inside the Altarfall server.",flags:64});return;}
+      if(!interaction.guild){await interaction.reply({content:"Use Advent Calendar commands inside " + interaction.guild.name + ".",flags:64});return;}
       const sub=interaction.options.getSubcommand();
 
       if(sub==="setup"){
@@ -126,7 +126,7 @@ function installAdventFeatures(client,commands) {
   client.on("interactionCreate",async interaction=>{
     if(!interaction.isButton()||!interaction.customId.startsWith("advent:door:"))return;
     const day=Number(interaction.customId.split(":")[2]);
-    if(!interaction.guild){await interaction.reply({content:"Open Advent doors inside the Altarfall server.",flags:64});return;}
+    if(!interaction.guild){await interaction.reply({content:"Open Advent doors inside " + interaction.guild.name + ".",flags:64});return;}
     if(!Number.isInteger(day)||day<1||day>24){await interaction.reply({content:"That Advent door is invalid.",flags:64});return;}
     await interaction.deferReply({flags:64});
     try {const result=await claimDoor(client,interaction.guild,interaction.user.id,day);await interaction.editReply("🎁 **Door "+String(day).padStart(2,"0")+"**\n"+(result.alreadyClaimed?"You've already opened this door.\n":"")+result.message);}
