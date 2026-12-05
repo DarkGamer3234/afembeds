@@ -23,10 +23,16 @@ async function save() {
   await fs.rename(tmp, FILE);
 }
 function conf(id) {
-  return store.guilds[id] ||= {
-    antiRaid: null, customCommands: {}, responders: [], stickyMessages: {}, mentionReply: "Hi! I’m Altarfall’s bot. Need help? Use /help to see what I can do.",
+  const config = store.guilds[id] ||= {
+    antiRaid: null, customCommands: {}, responders: [], stickyMessages: {},
+    mentionReply: "Hi! I’m {server}’s bot. Try mentioning me with help or ping to see what I can do.",
     tempVoice: null, statsCategoryId: "", modmailCategoryId: "", modmailStaffRoleId: ""
   };
+  config.customCommands ||= {};
+  config.responders ||= [];
+  config.stickyMessages ||= {};
+  if (config.mentionReply === undefined) config.mentionReply = "Hi! I’m {server}’s bot. Try mentioning me with help or ping to see what I can do.";
+  return config;
 }
 function manager(i) {
   return i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild) ||
@@ -65,7 +71,7 @@ const commands = [
       .addStringOption(o => o.setName("name").setDescription("Command name").setRequired(true))),
   new SlashCommandBuilder().setName("mentionreply").setDescription("Configure the bot's reply when members mention it.")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild)
-    .addSubcommand(s => s.setName("set").setDescription("Set the message sent when the bot is mentioned.")
+    .addSubcommand(s => s.setName("set").setDescription("Set the mention reply. Use {server} for this server’s name.")
       .addStringOption(o => o.setName("response").setDescription("Reply text").setMaxLength(1500).setRequired(true)))
     .addSubcommand(s => s.setName("disable").setDescription("Stop the bot replying to mentions.")),
   new SlashCommandBuilder().setName("autoresponder").setDescription("Automatically reply to configured phrases.")
@@ -124,7 +130,7 @@ async function openModmail(client, user, message) {
     const ticketGuildId = existing[1].guildId;
     const ban = store.modmailBans?.[ticketGuildId]?.[user.id];
     if (ban) {
-      await sendTrackedDm(client,user,"You are currently blocked from using Altarfall modmail. Reason: " + ban.reason).catch(()=>{});
+      await sendTrackedDm(client,user,"You are currently blocked from using server modmail. Reason: " + ban.reason).catch(()=>{});
       return;
     }
   }
@@ -137,7 +143,7 @@ async function openModmail(client, user, message) {
     if (!c.modmailCategoryId || !c.modmailStaffRoleId) continue;
     const ban = store.modmailBans?.[guild.id]?.[user.id];
     if (ban) {
-      await user.send("You are currently blocked from using Altarfall modmail. Reason: " + ban.reason).catch(()=>{});
+      await user.send("You are currently blocked from using server modmail. Reason: " + ban.reason).catch(()=>{});
       return;
     }
     const category = await guild.channels.fetch(c.modmailCategoryId).catch(() => null);
@@ -294,8 +300,23 @@ function installAdvancedFeatures(client, baseCommands) {
       if(posted){sticky.messageId=posted.id;await save();}
     }
     if(!content) return;
-    if (client.user && message.mentions.has(client.user.id) && c.mentionReply) {
-      await message.reply({content:c.mentionReply,allowedMentions:{parse:[]}}).catch(()=>{});
+    if (client.user && message.mentions.has(client.user.id)) {
+      const commandText = content.replace(new RegExp("<@!?" + client.user.id + ">", "g"), "").trim().replace(/^!/, "").trim();
+      const command = commandText.split(/\\s+/)[0]?.toLowerCase() || "";
+      const args = commandText.slice(command.length).trim();
+      if (command === "help" || command === "commands") {
+        await message.reply({content:"**" + message.guild.name + " • Bot commands**\\nMention me with **ping**, **server**, **help**, or a custom command. You can also use the server’s slash commands such as /rank, /ticket and /giveaway.",allowedMentions:{parse:[]}}).catch(()=>{});
+      } else if (command === "ping") {
+        await message.reply({content:"🏓 Pong! Gateway latency: **" + client.ws.ping + "ms**",allowedMentions:{parse:[]}}).catch(()=>{});
+      } else if (command === "server") {
+        await message.reply({content:"🌐 **" + message.guild.name + "**\\nMembers: **" + message.guild.memberCount + "**\\nServer ID: `" + message.guild.id + "`",allowedMentions:{parse:[]}}).catch(()=>{});
+      } else if (command && c.customCommands[command]) {
+        const response = String(c.customCommands[command]).replaceAll("{server}", message.guild.name).replaceAll("{user}", message.author.toString()).replaceAll("{username}", message.author.username).replaceAll("{args}", args);
+        await message.reply({content:response,allowedMentions:{parse:[]}}).catch(()=>{});
+      } else if (!command && c.mentionReply) {
+        const response = String(c.mentionReply).replaceAll("{server}", message.guild.name).replaceAll("{user}", message.author.toString()).replaceAll("{username}", message.author.username);
+        await message.reply({content:response,allowedMentions:{parse:[]}}).catch(()=>{});
+      }
     }
     const match=/^!([a-z0-9_-]{2,24})$/i.exec(content);
     if(match && c.customCommands[match[1].toLowerCase()]) await message.reply({content:c.customCommands[match[1].toLowerCase()],allowedMentions:{parse:[]}}).catch(()=>{});
@@ -373,7 +394,7 @@ function installAdvancedFeatures(client, baseCommands) {
         const lobby=interaction.options.getChannel("lobby",true),category=interaction.options.getChannel("category");
         const botMember=interaction.guild.members.me || await interaction.guild.members.fetchMe();
         const needed=[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers,PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
-        if(!botMember.permissions.has(needed)) return interaction.reply({content:"Rux needs **Manage Channels**, **Move Members**, **View Channel** and **Connect** permissions before temporary voice rooms can work.",flags:MessageFlags.Ephemeral});
+        if(!botMember.permissions.has(needed)) return interaction.reply({content:"The bot needs **Manage Channels**, **Move Members**, **View Channel** and **Connect** permissions before temporary voice rooms can work.",flags:MessageFlags.Ephemeral});
         if(category && category.type!==ChannelType.GuildCategory) return interaction.reply({content:"Choose a valid category channel.",flags:MessageFlags.Ephemeral});
         c.tempVoice={lobbyChannelId:lobby.id,categoryId:category?.id||""};await save();
         return interaction.reply({content:"Temporary voice channels enabled. Members joining "+lobby+" will receive their own room.",flags:MessageFlags.Ephemeral});
