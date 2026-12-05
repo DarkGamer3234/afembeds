@@ -648,7 +648,7 @@ client.on("interactionCreate", async interaction => {
     await interaction.deferUpdate();
     try {
       const result = await importArcaneForGuild(guildId);
-      await interaction.editReply({ content: "✅ Arcane XP import complete. Imported **" + result.imported + "** members, kept **" + result.kept + "** existing Altarfall records, total **" + result.total + "**. Run /leaderboard to see the rankings.", embeds: [], components: [] });
+      await interaction.editReply({ content: "✅ Arcane XP import complete. Imported **" + result.imported + "** members, kept **" + result.kept + "** existing " + serverName(interaction.guild) + " records, total **" + result.total + "**. Run /leaderboard to see the rankings.", embeds: [], components: [] });
     } catch (error) {
       await interaction.editReply({ content: "❌ " + error.message, embeds: [], components: [] });
     }
@@ -1131,7 +1131,7 @@ client.on("interactionCreate", async interaction => {
         const bonusEntries = interaction.options.getInteger("bonus_entries") || 1;
         const endsAt = Date.now() + duration;
         const draft = { prize, winnerCount, channelId: channel.id, guildId: interaction.guildId, hostId: interaction.user.id, endsAt, requiredRoleId: requiredRole?.id || "", bonusRoleId: bonusRole?.id || "", bonusEntries: bonusRole ? bonusEntries : 0, entries: [], ended: false, winners: [] };
-        const message = await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎉 " + prize).setDescription("**Press the button below to enter!**\n\n🏆 **Winners:** " + winnerCount + "\n👥 **Entries:** 0\n⏰ **Ends:** <t:" + Math.floor(endsAt / 1000) + ":R>").setFooter({ text: "Altarfall Giveaways" })], components: [giveawayButtons("pending", false)] });
+        const message = await channel.send({ embeds: [new EmbedBuilder().setColor(0xff8c00).setTitle("🎉 " + prize).setDescription("**Press the button below to enter!**\n\n🏆 **Winners:** " + winnerCount + "\n👥 **Entries:** 0\n⏰ **Ends:** <t:" + Math.floor(endsAt / 1000) + ":R>").setFooter({ text: serverName(interaction.guild) + " Giveaways" })], components: [giveawayButtons("pending", false)] });
         draft.messageId = message.id;
         await message.edit({ embeds: [giveawayEmbed(draft)], components: [giveawayButtons(message.id, false)] });
         giveaways[message.id] = draft;
@@ -1173,7 +1173,7 @@ client.on("interactionCreate", async interaction => {
         new ButtonBuilder().setCustomId("xpimport:confirm:" + interaction.guildId + ":" + interaction.user.id).setLabel("Confirm XP import").setStyle(ButtonStyle.Success),
         new ButtonBuilder().setCustomId("xpimport:cancel:" + interaction.guildId + ":" + interaction.user.id).setLabel("Cancel").setStyle(ButtonStyle.Secondary)
       );
-      await interaction.reply({ ...ephemeral, content: "**Arcane XP import preview**\\nMembers in export: **" + parsed.levels.length + "**\\nNew records to import: **" + importable + "**\\nExisting Altarfall records to keep: **" + existing + "**\\n\\nThis is a one-time import for this server. Imported XP and levels will be preserved. New level progress starts at zero. Continue?", components: [row] });
+      await interaction.reply({ ...ephemeral, content: "**Arcane XP import preview**\\nMembers in export: **" + parsed.levels.length + "**\\nNew records to import: **" + importable + "**\\nExisting " + serverName(interaction.guild) + " records to keep: **" + existing + "**\\n\\nThis is a one-time import for this server. Imported XP and levels will be preserved. New level progress starts at zero. Continue?", components: [row] });
       return;
     }
     if (interaction.commandName === "rank") {
@@ -1244,7 +1244,7 @@ client.on("interactionCreate", async interaction => {
 
     if (interaction.commandName === "hostedon") {
       if (!isBotOwner(interaction.user.id)) { await interaction.reply({ ...ephemeral, content: "This command is restricted to the bot owner." }); return; }
-      await interaction.reply({ ...ephemeral, content: "🖥️ **Altarfall Embeds is hosted on FadeHost.**" });
+      await interaction.reply({ ...ephemeral, content: "🖥️ **" + serverName(interaction.guild) + " is hosted on FadeHost.**" });
       return;
     }
 
@@ -1341,7 +1341,7 @@ client.on("interactionCreate", async interaction => {
       const reviewMessage = await reviewChannel.send({ embeds: [embed], components: [row] });
       partnershipSubmissions[submissionId] = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", channelId: reviewChannel.id, messageId: reviewMessage.id };
       await savePartnerships();
-      await interaction.reply({ ...ephemeral, content: "✅ Your partnership application has been submitted to the Altarfall staff team for review." });
+      await interaction.reply({ ...ephemeral, content: "✅ Your partnership application has been submitted to the " + serverName(interaction.guild) + " staff team for review." });
       return;
     }
 
@@ -1428,7 +1428,7 @@ client.on("interactionCreate", async interaction => {
           { name: "Members", value: String(guild.memberCount), inline: true },
           { name: "Created", value: "<t:" + Math.floor(guild.createdTimestamp / 1000) + ":D>", inline: true },
           { name: "Server ID", value: guild.id }
-        ).setFooter({ text: "Rux • " + serverName(interaction.guild) });
+        ).setFooter({ text: serverName(interaction.guild) + " • Bot" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
 
@@ -1447,11 +1447,11 @@ client.on("interactionCreate", async interaction => {
 
     if (interaction.commandName === "botprofile") {
       if (!OWNER_ID || interaction.user.id !== OWNER_ID) {
-        await interaction.reply({ ...ephemeral, content: "Only the bot owner can change Rux's profile." }); return;
+        await interaction.reply({ ...ephemeral, content: "Only the bot owner can change the bot profile." }); return;
       }
       const sub = interaction.options.getSubcommand();
       if (sub === "view") {
-        const embed = new EmbedBuilder().setColor(0xff8c00).setTitle("Rux • Bot profile")
+        const embed = new EmbedBuilder().setColor(0xff8c00).setTitle(serverName(interaction.guild) + " • Bot profile")
           .setDescription(botProfile.description || "No description set.")
           .addFields(
             { name: "Status", value: botProfile.status || "online", inline: true },
@@ -1467,7 +1467,7 @@ client.on("interactionCreate", async interaction => {
       };
       await saveBotProfile();
       applyBotPresence();
-      await interaction.reply({ ...ephemeral, content: "Rux's status and activity have been updated. Use /botprofile view to check them." }); return;
+      await interaction.reply({ ...ephemeral, content: "The bot status and activity have been updated. Use /botprofile view to check them." }); return;
     }
 
     if (interaction.commandName === "help") {
@@ -1476,7 +1476,7 @@ client.on("interactionCreate", async interaction => {
           "**Settings & tickets**\n/settings — Interactive bot settings panel\n/ticket panel — Post support ticket panel\n\n**Embeds & announcements**\n/embed — Create a custom embed (staff role required)\n/postembed — JSON embeds and Components V2\n/announce — Publish an announcement\n/partner announce — Publish a partnership\n\n" +
           "**Community & XP**\n/importxp — Import the Arcane leaderboard (one-time, Manage Server)\n/rank — View XP and level\n/leaderboard — Top 10 XP members\n/giveaway create — Start a button-entry giveaway\n/giveaway end — End a giveaway\n/giveaway reroll — Pick another winner\n/poll — Create a reaction poll\n/welcome • /goodbye • /autorole • /reactionrole\n/suggest • /suggestions • /starboard • /eventlogs\n/invites • /levelreward • /remind\n/antiraid • /customcmd • /autoresponder\n/tempvoice • /serverstats • /modmail • /afk • /sticky\n\n" +
           "**Fun & info**\n/fun coinflip • /fun roll • /fun eightball • /fun rps • /fun choose • /fun rate • /fun ship • /fun joke\n/serverinfo • /userinfo\n\nModeration and /embed require the designated staff role. Other management commands may require Manage Server or Manage Messages."
-        ).setFooter({ text: serverName(interaction.guild) + " • Powered by Rux" });
+        ).setFooter({ text: serverName(interaction.guild) + " • Community Bot" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
   } catch (error) {
