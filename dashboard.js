@@ -170,6 +170,28 @@ function startDashboard(client, validatePayload) {
   }));
   const attempts = new Map();
   app.get("/", (_req, res) => res.type("html").send(PAGE));
+  app.post("/api/internal/snowflakes", async (req,res)=>{
+    const secret=String(process.env.RUX_INTERNAL_API_KEY||"");
+    const supplied=String(req.get("x-rux-api-key")||"");
+    if(!secret)return res.status(503).json({error:"Rux internal Snowflake API is not configured."});
+    const a=Buffer.from(secret),b=Buffer.from(supplied);
+    if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({error:"Invalid API key."});
+    try{
+      const {operation,guildId,userId,amount,transactionId,reason}=req.body||{};
+      if(!/^[0-9]{17,20}$/.test(String(guildId||""))||!/^[0-9]{17,20}$/.test(String(userId||"")))throw new Error("A valid guild ID and user ID are required.");
+      const guild=await client.guilds.fetch(String(guildId));
+      await guild.members.fetch(String(userId));
+      if(operation==="balance"){
+        const balance=await client.dashboardSnowflakeBalance(String(guildId),String(userId));
+        return res.json({ok:true,balance});
+      }
+      if(operation==="adjust"){
+        const result=await client.dashboardAdjustSnowflakes(String(guildId),String(userId),amount,transactionId,reason||"Frost Snowflake transaction");
+        return res.json({ok:true,...result});
+      }
+      throw new Error("Unknown Snowflake API operation.");
+    }catch(error){return res.status(400).json({error:error.message||"Snowflake request failed."});}
+  });
   app.post("/api/login", async (req,res)=>{
     const ip=req.ip||"unknown",now=Date.now();
     const recent=(attempts.get(ip)||[]).filter(t=>now-t<10*60*1000);
