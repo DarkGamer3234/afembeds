@@ -31,7 +31,7 @@ function conf(id) {
   config.customCommands ||= {};
   config.responders ||= [];
   config.stickyMessages ||= {};
-  if (config.mentionReply === undefined) config.mentionReply = "Hi! I’m {server}’s bot. Try mentioning me with help or ping to see what I can do.";
+  if (config.mentionReply === undefined || config.mentionReply.includes("Altarfall’s bot")) config.mentionReply = "Hi! I’m {server}’s bot. Try mentioning me with help or ping to see what I can do.";
   return config;
 }
 function manager(i) {
@@ -302,14 +302,14 @@ function installAdvancedFeatures(client, baseCommands) {
     if(!content) return;
     if (client.user && message.mentions.has(client.user.id)) {
       const commandText = content.replace(new RegExp("<@!?" + client.user.id + ">", "g"), "").trim().replace(/^!/, "").trim();
-      const command = commandText.split(/\\s+/)[0]?.toLowerCase() || "";
+      const command = commandText.split(/\s+/)[0]?.toLowerCase() || "";
       const args = commandText.slice(command.length).trim();
       if (command === "help" || command === "commands") {
         await message.reply({content:"**" + message.guild.name + " • Bot commands**\\nMention me with **ping**, **server**, **help**, or a custom command. You can also use the server’s slash commands such as /rank, /ticket and /giveaway.",allowedMentions:{parse:[]}}).catch(()=>{});
       } else if (command === "ping") {
         await message.reply({content:"🏓 Pong! Gateway latency: **" + client.ws.ping + "ms**",allowedMentions:{parse:[]}}).catch(()=>{});
       } else if (command === "server") {
-        await message.reply({content:"🌐 **" + message.guild.name + "**\\nMembers: **" + message.guild.memberCount + "**\\nServer ID: `" + message.guild.id + "`",allowedMentions:{parse:[]}}).catch(()=>{});
+        await message.reply({content:"🌐 **" + message.guild.name + "**\nMembers: **" + message.guild.memberCount + "**\nServer ID: `" + message.guild.id + "`",allowedMentions:{parse:[]}}).catch(()=>{});
       } else if (command && c.customCommands[command]) {
         const response = String(c.customCommands[command]).replaceAll("{server}", message.guild.name).replaceAll("{user}", message.author.toString()).replaceAll("{username}", message.author.username).replaceAll("{args}", args);
         await message.reply({content:response,allowedMentions:{parse:[]}}).catch(()=>{});
