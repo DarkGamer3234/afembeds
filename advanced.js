@@ -122,7 +122,10 @@ async function refreshStats(guild) {
 }
 async function sendTrackedDm(client,user,content) {
   const sent = await user.send(content);
-  if (client.dashboardRecordDmMessage) await client.dashboardRecordDmMessage(user,{direction:"out",content:String(content),createdAt:Date.nasync function eligibleModmailGuilds(client, userId) {
+  if (client.dashboardRecordDmMessage) await client.dashboardRecordDmMessage(user,{direction:"out",content:String(content),createdAt:Date.now()});
+  return sent;
+}
+async function eligibleModmailGuilds(client, userId) {
   const eligible = [];
   for (const guild of client.guilds.cache.values()) {
     const c = conf(guild.id);
@@ -263,9 +266,7 @@ async function openModmail(client, user, message) {
     content: "You share multiple servers with Rux that have Modmail enabled. **Which server do you need help with?**",
     components: [modmailPickerRow(user.id, guilds)]
   }).catch(() => {});
-} way.").catch(()=>{});
 }
-
 async function restoreRaidLock(guild, raid) {
   if (!raid || !raid.lockedUntil) return;
   const channel = await guild.channels.fetch(raid.lockChannelId).catch(() => null);
