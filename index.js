@@ -18,7 +18,7 @@ const { installAdventFeatures } = require("./advent");
 if (!DISCORD_TOKEN) throw new Error("Missing DISCORD_TOKEN environment variable.");
 if (!CLIENT_ID) throw new Error("Missing CLIENT_ID environment variable.");
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent], partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.DirectMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent], partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User] });
 const DATA_FILE = path.join(__dirname, "giveaways.json");
 const PARTNERS_FILE = path.join(__dirname, "partnerships.json");
 const WARNS_FILE = path.join(__dirname, "warnings.json");
