@@ -214,14 +214,16 @@ async function createModmailTicket(client, user, guild, message, previousChannel
   if (previous && previousChannelId) {
     const oldChannel = await client.channels.fetch(previousChannelId).catch(() => null);
     if (oldChannel) {
-      await oldChannel.send("↗️ This conversation was transferred to **" + guild.name + "**.").catch(() => {});
-      setTimeout(() => oldChannel.delete("Modmail conversation transferred").catch(() => {}), 5000);
+      await oldChannel.send("↗️ This conversation was transferred to **" + guild.name + "**. This channel is now an archived copy of the previous conversation.").catch(() => {});
+      await oldChannel.setName(("closed-" + oldChannel.name).slice(0, 100)).catch(() => {});
+      await oldChannel.permissionOverwrites.edit(previous.userId, { SendMessages: false }, "Modmail conversation transferred").catch(() => {});
     }
   }
   await sendTrackedDm(client, user,
     "Your Modmail conversation is now with **" + guild.name + "**. Staff will reply here. Use the **Change server** button below if this is the wrong server."
   ).catch(() => {});
   await user.send({
+    content: "Need this conversation handled by another server? You can change it here.",
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("advanced-modmail-change:" + user.id + ":" + channel.id)
         .setLabel("Change server").setStyle(ButtonStyle.Secondary)
@@ -426,10 +428,10 @@ function installAdvancedFeatures(client, baseCommands) {
     try {
       if (interaction.isButton() && interaction.customId.startsWith("advanced-modmail-change:")) {
         const [, userId, sourceChannelId] = interaction.customId.split(":");
-        if (interaction.user.id !== userId) return interaction.reply({ content: "This Modmail control belongs to another member.", flags: MessageFlags.Ephemeral });
+        if (interaction.user.id !== userId) return interaction.reply({ content: "This Modmail control belongs to another member." });
         const sourceTicket = store.modmail[sourceChannelId];
         const guilds = (await eligibleModmailGuilds(client, userId)).filter(g => !sourceTicket || g.id !== sourceTicket.guildId);
-        if (!guilds.length) return interaction.reply({ content: "There are no other configured servers you share with Rux. Your current Modmail server is still selected.", flags: MessageFlags.Ephemeral });
+        if (!guilds.length) return interaction.reply({ content: "There are no other configured servers you share with Rux. Your current Modmail server is still selected." });
         if (guilds.length === 1) {
           await interaction.deferUpdate();
           const user = await client.users.fetch(userId);
@@ -439,16 +441,15 @@ function installAdvancedFeatures(client, baseCommands) {
         return interaction.reply({
           content: "Which server should handle your conversation instead?",
           components: [modmailPickerRow(userId, guilds, sourceChannelId)],
-          flags: MessageFlags.Ephemeral
         });
       }
       if (interaction.isStringSelectMenu() && interaction.customId.startsWith("advanced-modmail-select:")) {
         const [, userId, sourceChannelId] = interaction.customId.split(":");
-        if (interaction.user.id !== userId) return interaction.reply({ content: "This server selector belongs to another member.", flags: MessageFlags.Ephemeral });
+        if (interaction.user.id !== userId) return interaction.reply({ content: "This server selector belongs to another member." });
         const targetGuildId = interaction.values[0];
         const guilds = await eligibleModmailGuilds(client, userId);
         const guild = guilds.find(g => g.id === targetGuildId);
-        if (!guild) return interaction.reply({ content: "That server is no longer available for Modmail. Please try again.", flags: MessageFlags.Ephemeral });
+        if (!guild) return interaction.reply({ content: "That server is no longer available for Modmail. Please try again." });
         const user = await client.users.fetch(userId);
         await interaction.deferUpdate();
         const originalMessage = sourceChannelId === "new"
