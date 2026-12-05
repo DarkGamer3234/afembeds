@@ -151,6 +151,8 @@ function modmailPickerRow(userId, guilds, sourceChannelId = "new") {
   );
 }
 async function createModmailTicket(client, user, guild, message, previousChannelId = "") {
+  const destinationBan = store.modmailBans?.[guild.id]?.[user.id];
+  if (destinationBan) throw new Error("You cannot transfer this Modmail conversation to that server because you are blocked from its Modmail. Reason: " + destinationBan.reason);
   const c = conf(guild.id);
   const category = await guild.channels.fetch(c.modmailCategoryId).catch(() => null);
   const role = await guild.roles.fetch(c.modmailStaffRoleId).catch(() => null);
