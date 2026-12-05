@@ -237,6 +237,18 @@ async function openModmail(client, user, message) {
   const existing = Object.entries(store.modmail).find(([, t]) => t.userId === user.id && !t.closed);
   if (existing) {
     const ticket = existing[1];
+    if (/^(switch|change server|wrong server)$/i.test(String(message.content || "").trim())) {
+      const alternatives = (await eligibleModmailGuilds(client, user.id)).filter(g => g.id !== ticket.guildId);
+      if (!alternatives.length) {
+        await sendTrackedDm(client, user, "There are no other configured servers you share with Rux. Your current Modmail server is still selected.").catch(() => {});
+      } else {
+        await user.send({
+          content: "Which server should handle your conversation instead?",
+          components: [modmailPickerRow(user.id, alternatives, ticket.channelId)]
+        }).catch(() => {});
+      }
+      return;
+    }
     const ban = store.modmailBans?.[ticket.guildId]?.[user.id];
     if (ban) {
       await sendTrackedDm(client, user, "You are currently blocked from using server Modmail. Reason: " + ban.reason).catch(() => {});
