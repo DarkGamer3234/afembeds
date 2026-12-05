@@ -4,12 +4,14 @@ const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, Butt
 const FILE = path.join(__dirname, "advent-data.json");
 let data = { guilds: {} };
 let saveQueue = Promise.resolve();
+let dataReady = Promise.resolve();
 const inFlight = new Set();
 const shopInFlight = new Set();
 async function load() {
   try { data = JSON.parse(await fs.readFile(FILE, "utf8")); }
   catch (e) { if (e.code !== "ENOENT") console.error("Advent calendar data:", e); data = { guilds: {} }; }
   data.guilds ||= {};
+  data.transactions ||= {};
 }
 function save() {
   saveQueue = saveQueue.catch(()=>{}).then(async () => {
@@ -25,7 +27,7 @@ function dateKey(year,day) { return year+"-12-"+String(day).padStart(2,"0"); }
 function getUser(guildId,userId) { const u=config(guildId).users[userId] ||= {days:{},spentSnowflakes:0}; u.days ||= {}; u.spentSnowflakes ||= 0; return u; }
 function userTotals(user) {
   const claims=Object.values(user.days||{}), now=utcInfo();
-  const earnedSnowflakes=claims.reduce((n,x)=>n+(x.snowflakes||0),0),spentSnowflakes=user.spentSnowflakes||0; return {days:claims.length,earnedSnowflakes,spentSnowflakes,snowflakes:Math.max(0,earnedSnowflakes-spentSnowflakes),xp:claims.reduce((n,x)=>n+(x.xp||0),0),streak:user.days[dateKey(now.year,now.month===12&&now.day<=24?now.day:0)]?.streak||0};
+  const earnedSnowflakes=claims.reduce((n,x)=>n+(x.snowflakes||0),0),spentSnowflakes=user.spentSnowflakes||0,externalSnowflakes=user.externalSnowflakes||0; return {days:claims.length,earnedSnowflakes,spentSnowflakes,externalSnowflakes,snowflakes:Math.max(0,earnedSnowflakes-spentSnowflakes+externalSnowflakes),xp:claims.reduce((n,x)=>n+(x.xp||0),0),streak:user.days[dateKey(now.year,now.month===12&&now.day<=24?now.day:0)]?.streak||0};
 }
 function currentDay() { const d=utcInfo();if(d.month<12)return 0;if(d.month>12||d.day>24)return 25;return d.day; }
 function viewFor(guildId,userId) {
@@ -92,7 +94,31 @@ function installAdventFeatures(client,commands) {
     .addSubcommand(s=>s.setName("disable").setDescription("Disable Advent Calendar claims (keeps existing rewards)."))
     .addSubcommand(s=>s.setName("status").setDescription("View your Advent Calendar progress."))
     .addSubcommand(s=>s.setName("leaderboard").setDescription("Show the top snowflake collectors.")));
-  client.once("clientReady",()=>load().catch(console.error));
+  client.once("clientReady",()=>{dataReady=load().catch(error=>{console.error("Advent data failed to load:",error);});});
+  client.dashboardSnowflakeBalance=async(guildId,userId)=>{
+    await dataReady;
+    if(!/^[0-9]{17,20}$/.test(String(guildId))||!/^[0-9]{17,20}$/.test(String(userId)))throw new Error("Invalid guild or user ID.");
+    return userTotals(getUser(String(guildId),String(userId))).snowflakes;
+  };
+  client.dashboardAdjustSnowflakes=async(guildId,userId,amount,transactionId,reason="External Snowflake adjustment")=>{
+    await dataReady;
+    guildId=String(guildId);userId=String(userId);amount=Number(amount);transactionId=String(transactionId||"");
+    if(!/^[0-9]{17,20}$/.test(guildId)||!/^[0-9]{17,20}$/.test(userId))throw new Error("Invalid guild or user ID.");
+    if(!Number.isSafeInteger(amount)||amount===0||Math.abs(amount)>1000000)throw new Error("Snowflake adjustment must be a non-zero whole number up to 1,000,000.");
+    if(!transactionId||transactionId.length>128)throw new Error("A unique transaction ID is required.");
+    data.transactions ||= {};
+    const previous=data.transactions[transactionId];
+    if(previous){
+      if(previous.guildId!==guildId||previous.userId!==userId||previous.amount!==amount)throw new Error("That transaction ID was already used for a different adjustment.");
+      return {balance:userTotals(getUser(guildId,userId)).snowflakes,duplicate:true,transactionId};
+    }
+    const user=getUser(guildId,userId),balance=userTotals(user).snowflakes;
+    if(amount<0&&balance<Math.abs(amount))throw new Error("Insufficient Snowflakes. Your balance is "+balance+".");
+    user.externalSnowflakes=(user.externalSnowflakes||0)+amount;
+    data.transactions[transactionId]={guildId,userId,amount,reason:String(reason).slice(0,160),createdAt:Date.now()};
+    await save();
+    return {balance:userTotals(user).snowflakes,duplicate:false,transactionId};
+  };
   client.dashboardAdventView=(guildId,userId)=>viewFor(guildId,userId);
   client.dashboardAdventClaim=async(guildId,userId,day)=>claimDoor(client,await client.guilds.fetch(guildId),userId,Number(day));
   client.dashboardAdventConfigure=async(guildId,channelId)=>{
