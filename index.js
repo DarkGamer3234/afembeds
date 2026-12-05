@@ -822,7 +822,7 @@ client.on("interactionCreate", async interaction => {
     const fields = { partnerPanelChannelId: "partner_channel", ticketPanelChannelId: "ticket_channel", reviewChannelId: "review_channel", staffRoleId: "staff_role", partnerPingUserId: "ping_user" };
     for (const [key, field] of Object.entries(fields)) {
       const value = interaction.fields.getTextInputValue(field).trim();
-      if (value && !/^\\d{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord ID for " + key + ", or leave it blank to clear it.", flags: MessageFlags.Ephemeral }); return; }
+      if (value && !/^[0-9]{17,20}$/.test(value)) { await interaction.reply({ content: "Enter a valid Discord ID for " + key + ", or leave it blank to clear it.", flags: MessageFlags.Ephemeral }); return; }
       config[key] = value;
     }
     await saveGuildSettings();
@@ -1341,7 +1341,7 @@ client.on("interactionCreate", async interaction => {
       const reviewMessage = await reviewChannel.send({ embeds: [embed], components: [row] });
       partnershipSubmissions[submissionId] = { userId: interaction.user.id, serverName, invite, description, contact, status: "pending", channelId: reviewChannel.id, messageId: reviewMessage.id };
       await savePartnerships();
-      await interaction.reply({ ...ephemeral, content: "✅ Your partnership application has been submitted to the " + serverName(interaction.guild) + " staff team for review." });
+      await interaction.reply({ ...ephemeral, content: "✅ Your partnership application has been submitted to the " + interaction.guild.name + " staff team for review." });
       return;
     }
 
