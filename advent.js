@@ -13,6 +13,7 @@ async function load() {
   data.guilds ||= {};
   data.transactions ||= {};
 }
+dataReady = load().catch(error => { console.error("Advent data failed to load:", error); });
 function save() {
   saveQueue = saveQueue.catch(()=>{}).then(async () => {
     const temp = FILE + ".tmp";
@@ -43,6 +44,7 @@ function rewardText(c) {
     "\nCurrent streak: **"+c.streak+" day(s)**.";
 }
 async function claimDoor(client,guild,userId,requestedDay) {
+  await dataReady;
   const c=config(guild.id);if(!c.enabled)throw new Error("The Advent Calendar is not enabled on this server.");
   const d=utcInfo(),today=currentDay();if(today<1||today>24)throw new Error("The Advent Calendar doors open from December 1 to December 24.");
   if(!Number.isInteger(requestedDay)||requestedDay<1||requestedDay>24)throw new Error("That Advent door is invalid.");
@@ -94,7 +96,6 @@ function installAdventFeatures(client,commands) {
     .addSubcommand(s=>s.setName("disable").setDescription("Disable Advent Calendar claims (keeps existing rewards)."))
     .addSubcommand(s=>s.setName("status").setDescription("View your Advent Calendar progress."))
     .addSubcommand(s=>s.setName("leaderboard").setDescription("Show the top snowflake collectors.")));
-  client.once("clientReady",()=>{dataReady=load().catch(error=>{console.error("Advent data failed to load:",error);});});
   client.dashboardSnowflakeBalance=async(guildId,userId)=>{
     await dataReady;
     if(!/^[0-9]{17,20}$/.test(String(guildId))||!/^[0-9]{17,20}$/.test(String(userId)))throw new Error("Invalid guild or user ID.");
