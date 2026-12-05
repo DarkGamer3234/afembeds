@@ -301,7 +301,7 @@ function installCommunityFeatures(client, baseCommands) {
           }
           const embed = new EmbedBuilder().setColor(0xff9417).setTitle("Choose your roles")
             .setDescription("Press a button below to add or remove the matching role. You can choose more than one.\n\n" + unique.map(role => "• **" + role.name + "**").join("\n"));
-          const row = new ActionRowBuilder().addComponents(...unique.map(role => roleButton(role.id, role.name)));
+          const row = new ActionRowBuilder().addComponents(...unique.map(role => new ButtonBuilder().setCustomId("community-role:" + role.id).setLabel(role.name.slice(0, 80)).setStyle(ButtonStyle.Primary)));
           const posted = await channel.send({ embeds: [embed], components: [row] });
           await interaction.reply({ content: "Multi-role panel posted in " + channel + ": " + posted.url, flags: MessageFlags.Ephemeral }); return;
         }
