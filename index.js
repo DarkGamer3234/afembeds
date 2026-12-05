@@ -1441,7 +1441,7 @@ client.on("interactionCreate", async interaction => {
           { name: "User ID", value: user.id },
           { name: "Account created", value: "<t:" + Math.floor(user.createdTimestamp / 1000) + ":F>" },
           { name: "Joined server", value: member ? "<t:" + Math.floor(member.joinedTimestamp / 1000) + ":F>" : "Not in this server" }
-        ).setFooter({ text: "Rux • " + serverName(interaction.guild) });
+        ).setFooter({ text: serverName(interaction.guild) + " • Bot" });
       await interaction.reply({ embeds: [embed], ...ephemeral }); return;
     }
 
