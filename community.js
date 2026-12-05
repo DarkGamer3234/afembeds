@@ -145,7 +145,7 @@ function installCommunityFeatures(client, baseCommands) {
     for (const reward of c.levelRewards || []) {
       if (level >= reward.level && !member.roles.cache.has(reward.roleId)) {
         const role = await guild.roles.fetch(reward.roleId).catch(() => null);
-        if (role && role.editable) await member.roles.add(role, "Altarfall XP level reward").catch(() => {});
+        if (role && role.editable) await member.roles.add(role, guild.name + " XP level reward").catch(() => {});
       }
     }
   };
