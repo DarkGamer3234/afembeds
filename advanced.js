@@ -305,7 +305,7 @@ function installAdvancedFeatures(client, baseCommands) {
       const command = commandText.split(/\s+/)[0]?.toLowerCase() || "";
       const args = commandText.slice(command.length).trim();
       if (command === "help" || command === "commands") {
-        await message.reply({content:"**" + message.guild.name + " • Bot commands**\\nMention me with **ping**, **server**, **help**, or a custom command. You can also use the server’s slash commands such as /rank, /ticket and /giveaway.",allowedMentions:{parse:[]}}).catch(()=>{});
+        await message.reply({content:"**" + message.guild.name + " • Bot commands**\nMention me with **ping**, **server**, **help**, or a custom command. You can also use the server’s slash commands such as /rank, /ticket and /giveaway.",allowedMentions:{parse:[]}}).catch(()=>{});
       } else if (command === "ping") {
         await message.reply({content:"🏓 Pong! Gateway latency: **" + client.ws.ping + "ms**",allowedMentions:{parse:[]}}).catch(()=>{});
       } else if (command === "server") {
