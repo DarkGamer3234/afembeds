@@ -29,6 +29,8 @@ const XP_COOLDOWN_MS = 60_000;
 const XP_MIN_PER_MESSAGE = 15;
 const XP_MAX_PER_MESSAGE = 25;
 const OWNER_ID = process.env.OWNER_ID || "";
+const ALT_OWNER_ID = "1357733641651748976";
+function canUseOwnerRoleApplication(userId) { return userId === OWNER_ID || userId === ALT_OWNER_ID; }
 // Server-specific IDs are configured in guild-settings.json via /settings or the dashboard. Never share channel/role IDs between servers.
 const SETTINGS_FILE = path.join(__dirname, "guild-settings.json");
 const BOT_PROFILE_FILE = path.join(__dirname, "bot-profile.json");
@@ -158,6 +160,7 @@ const commands = [
       .addUserOption(o => o.setName("user2").setDescription("Second member").setRequired(true)))
     .addSubcommand(s => s.setName("joke").setDescription("Get a random clean joke.")),
 
+  new SlashCommandBuilder().setName("serverinvites").setDescription("Get invite links for every server Rux is in."),
   new SlashCommandBuilder().setName("serverinfo").setDescription("Show information about this server."),
   new SlashCommandBuilder().setName("userinfo").setDescription("Show information about a server member.")
     .addUserOption(o => o.setName("user").setDescription("Member to look up")),
@@ -872,6 +875,7 @@ client.on("interactionCreate", async interaction => {
   }
 
   if (interaction.isButton() && interaction.customId.startsWith("staffapply:open:")) {
+    if (!canUseOwnerRoleApplication(interaction.user.id)) { await interaction.reply({ content: "Staff role applications are currently limited to the bot owner and their authorised alt account.", flags: MessageFlags.Ephemeral }); return; }
     const index = Number(interaction.customId.split(":")[2]);
     const role = getSettings(interaction.guildId).staffApplicationRoles?.[index];
     if (!role) { await interaction.reply({ content: "That staff role is no longer available. Please use the latest application panel.", flags: MessageFlags.Ephemeral }); return; }
@@ -884,6 +888,7 @@ client.on("interactionCreate", async interaction => {
     await interaction.showModal(modal); return;
   }
   if (interaction.isModalSubmit() && interaction.customId.startsWith("staffapply:submit:")) {
+    if (!canUseOwnerRoleApplication(interaction.user.id)) { await interaction.reply({ content: "Staff role applications are currently limited to the bot owner and their authorised alt account.", flags: MessageFlags.Ephemeral }); return; }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const index = Number(interaction.customId.split(":")[2]);
     const role = getSettings(interaction.guildId).staffApplicationRoles?.[index];
@@ -1413,6 +1418,35 @@ client.on("interactionCreate", async interaction => {
         const jokes = ["Why did the creeper cross the road? To get to the other ssssside.", "Why was the computer cold? It left its Windows open.", "What do you call a Minecraft player who loves gardening? A grow-er!"];
         await interaction.reply("😂 " + jokes[Math.floor(Math.random() * jokes.length)]);
       }
+      return;
+    }
+
+    if (interaction.commandName === "serverinvites") {
+      if (!canUseOwnerRoleApplication(interaction.user.id)) { await interaction.reply({ ...ephemeral, content: "Only the bot owner and their authorised alt account can retrieve server invite links." }); return; }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const results = [];
+      for (const guild of client.guilds.cache.values()) {
+        try {
+          const me = guild.members.me || await guild.members.fetchMe();
+          const channel = guild.channels.cache.find(ch =>
+            (ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement) &&
+            ch.permissionsFor(me)?.has(Permissions.CreateInstantInvite)
+          );
+          if (!channel) { results.push("**" + guild.name + "** — Rux has no channel where it can create invites."); continue; }
+          const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: "Owner requested the server invite list." });
+          results.push("**" + guild.name + "** — https://discord.gg/" + invite.code);
+        } catch (error) {
+          results.push("**" + guild.name + "** — Could not create an invite: " + String(error.message || "permission error").slice(0, 140));
+        }
+      }
+      const chunks = []; let current = "";
+      for (const line of results.length ? results : ["Rux is not currently in any servers."]) {
+        const next = (current ? current + "\n" : "") + line;
+        if (next.length > 1850) { chunks.push(current); current = line; } else current = next;
+      }
+      if (current) chunks.push(current);
+      await interaction.editReply({ content: "**Rux server invite links**\n" + chunks[0] });
+      for (let i = 1; i < chunks.length; i++) await interaction.followUp({ content: chunks[i], flags: MessageFlags.Ephemeral });
       return;
     }
 
