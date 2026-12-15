@@ -160,6 +160,13 @@ const commands = [
       .addUserOption(o => o.setName("user2").setDescription("Second member").setRequired(true)))
     .addSubcommand(s => s.setName("joke").setDescription("Get a random clean joke.")),
 
+  new SlashCommandBuilder().setName("ownerrole").setDescription("Owner-only role controls.")
+    .addSubcommand(s => s.setName("add").setDescription("Give a member a role.")
+      .addUserOption(o => o.setName("member").setDescription("Member to give the role to").setRequired(true))
+      .addRoleOption(o => o.setName("role").setDescription("Role to give").setRequired(true)))
+    .addSubcommand(s => s.setName("remove").setDescription("Remove a role from a member.")
+      .addUserOption(o => o.setName("member").setDescription("Member to remove the role from").setRequired(true))
+      .addRoleOption(o => o.setName("role").setDescription("Role to remove").setRequired(true))),
   new SlashCommandBuilder().setName("serverinvites").setDescription("Get invite links for every server Rux is in."),
   new SlashCommandBuilder().setName("serverinfo").setDescription("Show information about this server."),
   new SlashCommandBuilder().setName("userinfo").setDescription("Show information about a server member.")
@@ -875,7 +882,6 @@ client.on("interactionCreate", async interaction => {
   }
 
   if (interaction.isButton() && interaction.customId.startsWith("staffapply:open:")) {
-    if (!canUseOwnerRoleApplication(interaction.user.id)) { await interaction.reply({ content: "Staff role applications are currently limited to the bot owner and their authorised alt account.", flags: MessageFlags.Ephemeral }); return; }
     const index = Number(interaction.customId.split(":")[2]);
     const role = getSettings(interaction.guildId).staffApplicationRoles?.[index];
     if (!role) { await interaction.reply({ content: "That staff role is no longer available. Please use the latest application panel.", flags: MessageFlags.Ephemeral }); return; }
@@ -888,7 +894,6 @@ client.on("interactionCreate", async interaction => {
     await interaction.showModal(modal); return;
   }
   if (interaction.isModalSubmit() && interaction.customId.startsWith("staffapply:submit:")) {
-    if (!canUseOwnerRoleApplication(interaction.user.id)) { await interaction.reply({ content: "Staff role applications are currently limited to the bot owner and their authorised alt account.", flags: MessageFlags.Ephemeral }); return; }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const index = Number(interaction.customId.split(":")[2]);
     const role = getSettings(interaction.guildId).staffApplicationRoles?.[index];
@@ -1417,6 +1422,27 @@ client.on("interactionCreate", async interaction => {
       } else if (sub === "joke") {
         const jokes = ["Why did the creeper cross the road? To get to the other ssssside.", "Why was the computer cold? It left its Windows open.", "What do you call a Minecraft player who loves gardening? A grow-er!"];
         await interaction.reply("😂 " + jokes[Math.floor(Math.random() * jokes.length)]);
+      }
+      return;
+    }
+
+    if (interaction.commandName === "ownerrole") {
+      if (!canUseOwnerRoleApplication(interaction.user.id)) { await interaction.reply({ ...ephemeral, content: "This role command is restricted to the bot owner and their authorised alt account." }); return; }
+      if (!interaction.guild) { await interaction.reply({ ...ephemeral, content: "Use this command inside a server." }); return; }
+      const sub = interaction.options.getSubcommand();
+      const user = interaction.options.getUser("member", true);
+      const role = interaction.options.getRole("role", true);
+      if (role.managed || role.id === interaction.guild.id) { await interaction.reply({ ...ephemeral, content: "That role cannot be assigned manually." }); return; }
+      const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+      if (!member) { await interaction.reply({ ...ephemeral, content: "That member is not in this server." }); return; }
+      const botMember = interaction.guild.members.me;
+      if (!botMember?.permissions.has(Permissions.ManageRoles) || !botMember.roles.highest.position || botMember.roles.highest.comparePositionTo(role) <= 0) { await interaction.reply({ ...ephemeral, content: "Rux needs Manage Roles, and its highest role must be above the selected role." }); return; }
+      if (sub === "add") {
+        await member.roles.add(role, "Owner-only /ownerrole command used by " + interaction.user.id);
+        await interaction.reply({ ...ephemeral, content: "Added " + role + " to **" + user.tag + "**." });
+      } else {
+        await member.roles.remove(role, "Owner-only /ownerrole command used by " + interaction.user.id);
+        await interaction.reply({ ...ephemeral, content: "Removed " + role + " from **" + user.tag + "**." });
       }
       return;
     }
