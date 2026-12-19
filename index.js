@@ -207,19 +207,17 @@ async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
   const commandData = commands.map(c => c.toJSON());
 
+  // Keep the complete command list registered globally. Only /embed and
+  // /postembed declare DM contexts; all other commands remain server-only
+  // according to their individual command context defaults.
+  await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commandData });
+
+  // Clear any older guild-only copy so commands are not duplicated.
   if (GUILD_ID) {
-    // Keep the server's management commands guild-scoped, but publish /embed
-    // globally so Discord can offer it in user-installed app DMs.
-    const dmCommands = commandData.filter(command => command.name === "embed" || command.name === "postembed");
-    const guildCommands = commandData.filter(command => command.name !== "embed" && command.name !== "postembed");
-    await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: guildCommands });
-    await rest.put(Routes.applicationCommands(CLIENT_ID), { body: dmCommands });
-    console.log("Registered " + guildCommands.length + " guild slash commands and " + dmCommands.length + " global DM-capable commands.");
-    return;
+    await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: [] });
   }
 
-  await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commandData });
-  console.log("Registered " + commandData.length + " global slash commands.");
+  console.log("Registered all " + commandData.length + " slash commands globally; /embed and /postembed support DMs.");
 }
 
 async function loadBotProfile() {
