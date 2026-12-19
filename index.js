@@ -53,8 +53,9 @@ const pendingDmJobs = new Map();
 const commands = [
   new SlashCommandBuilder()
     .setName("postembed").setDescription("Post an embed or Components V2 message from a JSON file.")
-    .setDefaultMemberPermissions(Permissions.ManageMessages)
-    .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+    .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
+    .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel)
+    .addChannelOption(o => o.setName("channel").setDescription("Where to post (defaults to this chat)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
     .addAttachmentOption(o => o.setName("json").setDescription("JSON message or embed file").setRequired(true)),
 
   new SlashCommandBuilder().setName("embed").setDescription("Create an embed in this chat or channel.")
@@ -209,11 +210,11 @@ async function registerCommands() {
   if (GUILD_ID) {
     // Keep the server's management commands guild-scoped, but publish /embed
     // globally so Discord can offer it in user-installed app DMs.
-    const embedCommand = commandData.find(command => command.name === "embed");
-    const guildCommands = commandData.filter(command => command.name !== "embed");
+    const dmCommands = commandData.filter(command => command.name === "embed" || command.name === "postembed");
+    const guildCommands = commandData.filter(command => command.name !== "embed" && command.name !== "postembed");
     await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: guildCommands });
-    await rest.put(Routes.applicationCommands(CLIENT_ID), { body: embedCommand ? [embedCommand] : [] });
-    console.log("Registered " + guildCommands.length + " guild slash commands and " + (embedCommand ? "1 global /embed command." : "0 global commands."));
+    await rest.put(Routes.applicationCommands(CLIENT_ID), { body: dmCommands });
+    console.log("Registered " + guildCommands.length + " guild slash commands and " + dmCommands.length + " global DM-capable commands.");
     return;
   }
 
@@ -1113,11 +1114,14 @@ client.on("interactionCreate", async interaction => {
   const ephemeral = { flags: MessageFlags.Ephemeral };
   try {
     if (interaction.commandName === "postembed") {
-      if (!hasPermission(interaction, Permissions.ManageMessages)) { await interaction.reply({ ...ephemeral, content: "You need Manage Messages to use this command." }); return; }
+      const userInstalled = interaction.authorizingIntegrationOwners?.[ApplicationIntegrationType.UserInstall] === interaction.user.id;
+      if (interaction.guild && !userInstalled && !hasPermission(interaction, Permissions.ManageMessages)) {
+        await interaction.reply({ ...ephemeral, content: "You need Manage Messages to use this command here." }); return;
+      }
       await interaction.deferReply(ephemeral);
-      const channel = interaction.options.getChannel("channel");
+      const channel = interaction.options.getChannel("channel") || interaction.channel;
       const attachment = interaction.options.getAttachment("json");
-      if (!channel || !channel.isTextBased() || typeof channel.send !== "function") throw new Error("Choose a text channel the bot can post in.");
+      if (!channel || !channel.isTextBased() || typeof channel.send !== "function") throw new Error("I can't post in this chat. Try a text channel or DM.");
       if (!attachment.name.toLowerCase().endsWith(".json")) throw new Error("The attachment must be a .json file.");
       if (attachment.size > 100000) throw new Error("The JSON file is too large (100 KB maximum).");
       const response = await fetch(attachment.url);
