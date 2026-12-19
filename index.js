@@ -55,8 +55,8 @@ const commands = [
     .setName("postembed").setDescription("Post an embed or Components V2 message from a JSON file.")
     .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
     .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel)
-    .addChannelOption(o => o.setName("channel").setDescription("Where to post (defaults to this chat)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
-    .addAttachmentOption(o => o.setName("json").setDescription("JSON message or embed file").setRequired(true)),
+    .addAttachmentOption(o => o.setName("json").setDescription("JSON message or embed file").setRequired(true))
+    .addChannelOption(o => o.setName("channel").setDescription("Where to post (defaults to this chat)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false)),
 
   new SlashCommandBuilder().setName("embed").setDescription("Create an embed in this chat or channel.")
     .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
