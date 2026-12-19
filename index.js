@@ -204,9 +204,21 @@ client.on("messageCreate", message => {
 
 async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
-  const route = GUILD_ID ? Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID) : Routes.applicationCommands(CLIENT_ID);
-  await rest.put(route, { body: commands.map(c => c.toJSON()) });
-  console.log("Registered " + commands.length + " slash commands.");
+  const commandData = commands.map(c => c.toJSON());
+
+  if (GUILD_ID) {
+    // Keep the server's management commands guild-scoped, but publish /embed
+    // globally so Discord can offer it in user-installed app DMs.
+    const embedCommand = commandData.find(command => command.name === "embed");
+    const guildCommands = commandData.filter(command => command.name !== "embed");
+    await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: guildCommands });
+    await rest.put(Routes.applicationCommands(CLIENT_ID), { body: embedCommand ? [embedCommand] : [] });
+    console.log("Registered " + guildCommands.length + " guild slash commands and " + (embedCommand ? "1 global /embed command." : "0 global commands."));
+    return;
+  }
+
+  await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commandData });
+  console.log("Registered " + commandData.length + " global slash commands.");
 }
 
 async function loadBotProfile() {
