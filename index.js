@@ -6,7 +6,8 @@ const {
   Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder,
   PermissionFlagsBits: Permissions, MessageFlags, EmbedBuilder,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType,
-  ModalBuilder, TextInputBuilder, TextInputStyle, Partials, ActivityType
+  ModalBuilder, TextInputBuilder, TextInputStyle, Partials, ActivityType,
+  ApplicationIntegrationType, InteractionContextType
 } = require("discord.js");
 
 const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
@@ -56,8 +57,9 @@ const commands = [
     .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addAttachmentOption(o => o.setName("json").setDescription("JSON message or embed file").setRequired(true)),
 
-  new SlashCommandBuilder().setName("embed").setDescription("Create and send a custom server embed.")
-    .addChannelOption(o => o.setName("channel").setDescription("Where to post").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+  new SlashCommandBuilder().setName("embed").setDescription("Create an embed in this chat or channel.")
+    .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
+    .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel)
     .addStringOption(o => o.setName("title").setDescription("Embed title").setMaxLength(256).setRequired(true))
     .addStringOption(o => o.setName("description").setDescription("Embed description").setMaxLength(4000).setRequired(true))
     .addStringOption(o => o.setName("color").setDescription("Hex colour, e.g. #ff8c00").setMaxLength(7)),
@@ -1116,15 +1118,29 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "embed") {
-      if (!hasModRole(interaction)) { await interaction.reply({ ...ephemeral, content: "You need the designated " + serverName(interaction.guild) + " staff role to use this command." }); return; }
+      const userInstalled = interaction.authorizingIntegrationOwners?.[ApplicationIntegrationType.UserInstall] === interaction.user.id;
+      if (interaction.guild && !userInstalled && !hasModRole(interaction)) {
+        await interaction.reply({ ...ephemeral, content: "You need the designated " + serverName(interaction.guild) + " staff role to post embeds here." });
+        return;
+      }
       await interaction.deferReply(ephemeral);
-      const channel = interaction.options.getChannel("channel", true);
-      const title = interaction.options.getString("title", true);
-      const description = interaction.options.getString("description", true);
+      const channel = interaction.channel;
+      if (!channel || !channel.isTextBased() || typeof channel.send !== "function") {
+        throw new Error("I can't send an embed in this chat. Try a normal text channel or DM.");
+      }
+      const title = interaction.options.getString("title", true).trim();
+      const description = interaction.options.getString("description", true).trim();
       const rawColor = interaction.options.getString("color") || "#ff8c00";
+      if (!title || !description) throw new Error("Please add both a title and a description.");
       if (!/^#?[0-9a-fA-F]{6}$/.test(rawColor)) throw new Error("Colour must be a 6-digit hex value, such as #ff8c00.");
-      await channel.send({ embeds: [new EmbedBuilder().setColor(parseInt(rawColor.replace("#", ""), 16)).setTitle(title).setDescription(description).setFooter({ text: serverName(interaction.guild) }).setTimestamp()] });
-      await interaction.editReply("Custom embed posted in <#" + channel.id + ">.");
+      const embed = new EmbedBuilder()
+        .setColor(parseInt(rawColor.replace("#", ""), 16))
+        .setTitle(title)
+        .setDescription(description)
+        .setTimestamp();
+      if (interaction.guild) embed.setFooter({ text: serverName(interaction.guild) });
+      await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+      await interaction.editReply("Your embed has been posted in this chat.");
       return;
     }
 
